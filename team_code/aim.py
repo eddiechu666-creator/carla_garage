@@ -27,28 +27,37 @@ class AIMBackbone(nn.Module):
     self.num_image_features = self.image_encoder.feature_info.info[start_index + 3]['num_chs']
     self.num_features = self.image_encoder.feature_info.info[start_index + 3]['num_chs']
 
-  def forward(self, image):
+  def forward(self, image_list):
     """standard forward pass"""
-    if self.config.normalize_imagenet:
-      image_features = t_u.normalize_imagenet(image)
-    else:
-      image_features = image
+    # Process each camera view through the image encoder to get features for auxiliary tasks
+    image_feature_grids = []
+    for image in image_list:
+      if self.config.normalize_imagenet:
+        image_features = t_u.normalize_imagenet(image)
+      else:
+        image_features = image
 
-    # Generate an iterator for all the layers in the network that one can loop through.
-    image_layers = iter(self.image_encoder.items())
+      # Generate an iterator for all the layers in the network that one can loop through.
+      image_layers = iter(self.image_encoder.items())
 
-    # Stem layer.
-    # In some architectures the stem is not a return layer, so we need to skip it.
-    if len(self.image_encoder.return_layers) > 4:
-      image_features = self.forward_layer_block(image_layers, self.image_encoder.return_layers, image_features)
+      # Stem layer.
+      # In some architectures the stem is not a return layer, so we need to skip it.
+      if len(self.image_encoder.return_layers) > 4:
+        image_features = self.forward_layer_block(image_layers, self.image_encoder.return_layers, image_features)
 
-    # Loop through the 4 blocks of the network.
-    for _ in range(4):
-      image_features = self.forward_layer_block(image_layers, self.image_encoder.return_layers, image_features)
+      # Loop through the 4 blocks of the network.
+      for _ in range(4):
+        image_features = self.forward_layer_block(image_layers, self.image_encoder.return_layers, image_features)
+
+      image_feature_grids.append(image_features)
+
+    # Average features from all camera views for fusion
+    image_features = torch.mean(torch.stack(image_feature_grids), dim=0)
 
     image_feature_grid = None
     if self.config.use_semantic or self.config.use_depth:
-      image_feature_grid = image_features
+      # Return all camera view features for auxiliary tasks
+      image_feature_grid = image_feature_grids
 
     if self.config.transformer_decoder_join:
       fused_features = image_features

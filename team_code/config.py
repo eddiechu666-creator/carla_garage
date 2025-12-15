@@ -360,6 +360,11 @@ class GlobalConfig:
     self.camera_height = 512  # Camera height in pixel during data collection and eval (affects sensor agent)
     self.camera_fov = 110
 
+    # 4-camera 360-degree setup
+    self.camera_360_directions = [0, 90, 180, 270]  # Camera directions in degrees (front, right, rear, left)
+    self.camera_360_count = 4  # Number of cameras in 360 setup
+    self.camera_360_suffixes = ["front", "right", "rear", "left"]  # Suffixes for camera naming
+
     # Crop the image during training to the values below. also affects the transformer tokens self.img_vert_anchors
     self.crop_image = True
     self.cropped_height = 384  # crops off the bottom part

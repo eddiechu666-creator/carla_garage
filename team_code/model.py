@@ -281,17 +281,17 @@ class LidarCenterNet(nn.Module):
     if self.config.tp_attention:
       nn.init.uniform_(self.tp_pos_embed)
 
-  def forward(self, rgb, lidar_bev, target_point, ego_vel, command, target_point_next=None):
-    bs = rgb.shape[0]
+  def forward(self, rgb_front, rgb_left, rgb_right, rgb_back, lidar_bev, target_point, ego_vel, command, target_point_next=None):
+    bs = rgb_front.shape[0]
     if self.config.two_tp_input:
       target_point = torch.cat((target_point, target_point_next), axis=1)
 
     if self.config.backbone == 'transFuser':
-      bev_feature_grid, fused_features, image_feature_grid = self.backbone(rgb, lidar_bev)
+      bev_feature_grid, fused_features, image_feature_grid = self.backbone([rgb_front, rgb_left, rgb_right, rgb_back], lidar_bev)
     elif self.config.backbone == 'aim':
-      fused_features, image_feature_grid = self.backbone(rgb)
+      fused_features, image_feature_grid = self.backbone([rgb_front, rgb_left, rgb_right, rgb_back])
     elif self.config.backbone == 'bev_encoder':
-      bev_feature_grid, fused_features, image_feature_grid = self.backbone(rgb, lidar_bev)
+      bev_feature_grid, fused_features, image_feature_grid = self.backbone([rgb_front, rgb_left, rgb_right, rgb_back], lidar_bev)
     else:
       raise ValueError('The chosen vision backbone does not exist. '
                        'The options are: transFuser, aim, bev_encoder')
@@ -389,14 +389,31 @@ class LidarCenterNet(nn.Module):
             pred_target_speed = self.target_speed_network(target_speed_features)
 
     # Auxiliary tasks
-    pred_semantic = None
+    pred_semantic_front = None
+    pred_semantic_left = None
+    pred_semantic_right = None
+    pred_semantic_back = None
     if self.config.use_semantic:
-      pred_semantic = self.semantic_decoder(image_feature_grid)
+      # Assuming image_feature_grid is a list of 4 feature grids for each camera view
+      pred_semantic_front = self.semantic_decoder(image_feature_grid[0])
+      pred_semantic_left = self.semantic_decoder(image_feature_grid[1])
+      pred_semantic_right = self.semantic_decoder(image_feature_grid[2])
+      pred_semantic_back = self.semantic_decoder(image_feature_grid[3])
 
-    pred_depth = None
+    pred_depth_front = None
+    pred_depth_left = None
+    pred_depth_right = None
+    pred_depth_back = None
     if self.config.use_depth:
-      pred_depth = self.depth_decoder(image_feature_grid)
-      pred_depth = torch.sigmoid(pred_depth).squeeze(1)
+      # Assuming image_feature_grid is a list of 4 feature grids for each camera view
+      pred_depth_front = self.depth_decoder(image_feature_grid[0])
+      pred_depth_front = torch.sigmoid(pred_depth_front).squeeze(1)
+      pred_depth_left = self.depth_decoder(image_feature_grid[1])
+      pred_depth_left = torch.sigmoid(pred_depth_left).squeeze(1)
+      pred_depth_right = self.depth_decoder(image_feature_grid[2])
+      pred_depth_right = torch.sigmoid(pred_depth_right).squeeze(1)
+      pred_depth_back = self.depth_decoder(image_feature_grid[3])
+      pred_depth_back = torch.sigmoid(pred_depth_back).squeeze(1)
 
     pred_bev_semantic = None
     if self.config.use_bev_semantic:
@@ -408,12 +425,15 @@ class LidarCenterNet(nn.Module):
     if self.config.detect_boxes:
       pred_bounding_box = self.head(bev_feature_grid)
 
-    return pred_wp, pred_target_speed, pred_checkpoint, pred_semantic, pred_bev_semantic, pred_depth, \
-      pred_bounding_box, attention_weights, pred_wp_1, selected_path
+    return pred_wp, pred_target_speed, pred_checkpoint, \
+           (pred_semantic_front, pred_semantic_left, pred_semantic_right, pred_semantic_back), \
+           pred_bev_semantic, \
+           (pred_depth_front, pred_depth_left, pred_depth_right, pred_depth_back), \
+           pred_bounding_box, attention_weights, pred_wp_1, selected_path
 
-  def compute_loss(self, pred_wp, pred_target_speed, pred_checkpoint, pred_semantic, pred_bev_semantic, pred_depth,
+  def compute_loss(self, pred_wp, pred_target_speed, pred_checkpoint, pred_semantic_tuple, pred_bev_semantic, pred_depth_tuple,
                    pred_bounding_box, pred_wp_1, selected_path, waypoint_label, target_speed_label, checkpoint_label,
-                   semantic_label, bev_semantic_label, depth_label, center_heatmap_label, wh_label, yaw_class_label,
+                   semantic_label_tuple, bev_semantic_label, depth_label_tuple, center_heatmap_label, wh_label, yaw_class_label,
                    yaw_res_label, offset_label, velocity_label, brake_target_label, pixel_weight_label,
                    avg_factor_label):
     loss = {}
@@ -440,7 +460,13 @@ class LidarCenterNet(nn.Module):
       loss.update({'loss_checkpoint': loss_wp})
 
     if self.config.use_semantic:
-      loss_semantic = self.loss_semantic(pred_semantic, semantic_label)
+      pred_semantic_front, pred_semantic_left, pred_semantic_right, pred_semantic_back = pred_semantic_tuple
+      semantic_front_label, semantic_left_label, semantic_right_label, semantic_back_label = semantic_label_tuple
+      loss_semantic_front = self.loss_semantic(pred_semantic_front, semantic_front_label)
+      loss_semantic_left = self.loss_semantic(pred_semantic_left, semantic_left_label)
+      loss_semantic_right = self.loss_semantic(pred_semantic_right, semantic_right_label)
+      loss_semantic_back = self.loss_semantic(pred_semantic_back, semantic_back_label)
+      loss_semantic = (loss_semantic_front + loss_semantic_left + loss_semantic_right + loss_semantic_back) / 4.0
       loss.update({'loss_semantic': loss_semantic})
 
     if self.config.use_bev_semantic:
@@ -451,7 +477,13 @@ class LidarCenterNet(nn.Module):
       loss.update({'loss_bev_semantic': loss_bev_semantic})
 
     if self.config.use_depth:
-      loss_depth = F.l1_loss(pred_depth, depth_label)
+      pred_depth_front, pred_depth_left, pred_depth_right, pred_depth_back = pred_depth_tuple
+      depth_front_label, depth_left_label, depth_right_label, depth_back_label = depth_label_tuple
+      loss_depth_front = F.l1_loss(pred_depth_front, depth_front_label)
+      loss_depth_left = F.l1_loss(pred_depth_left, depth_left_label)
+      loss_depth_right = F.l1_loss(pred_depth_right, depth_right_label)
+      loss_depth_back = F.l1_loss(pred_depth_back, depth_back_label)
+      loss_depth = (loss_depth_front + loss_depth_left + loss_depth_right + loss_depth_back) / 4.0
       loss.update({'loss_depth': loss_depth})
 
     if self.config.detect_boxes:
@@ -676,14 +708,17 @@ class LidarCenterNet(nn.Module):
       self,
       save_path,
       step,
-      rgb,
+      rgb_front,
+      rgb_left,
+      rgb_right,
+      rgb_back,
       lidar_bev,
       target_point,
       pred_wp,
       target_point_next=None,
-      pred_semantic=None,
+      pred_semantic_tuple=None,
       pred_bev_semantic=None,
-      pred_depth=None,
+      pred_depth_tuple=None,
       pred_checkpoint=None,
       pred_speed=None,
       pred_target_speed_scalar=None,
@@ -859,7 +894,7 @@ class LidarCenterNet(nn.Module):
 
     images_lidar = np.rot90(images_lidar, k=1)
     images_lidar = np.ascontiguousarray(images_lidar, dtype=np.uint8)
-    rgb_image = rgb[0].permute(1, 2, 0).detach().cpu().numpy()
+    rgb_image = rgb_front[0].permute(1, 2, 0).detach().cpu().numpy()
 
     if wp_selected is not None:
       colors_name = ['blue', 'yellow']

@@ -143,14 +143,18 @@ class BevEncoder(nn.Module):
 
     return p3
 
-  def forward(self, image, lidar):
+  def forward(self, image_list, lidar):
     """
         Image + LiDAR feature fusion in BEV
     """
-    if self.config.normalize_imagenet:
-      image_features = t_u.normalize_imagenet(image)
-    else:
-      image_features = image
+    # Process each camera view through the image encoder to get features for auxiliary tasks
+    image_feature_grids = []
+    for image in image_list:
+      if self.config.normalize_imagenet:
+        image_features = t_u.normalize_imagenet(image)
+      else:
+        image_features = image
+      image_feature_grids.append(image_features)
 
     batch_size = lidar.shape[0]
     if self.lidar_video:
@@ -159,25 +163,33 @@ class BevEncoder(nn.Module):
     else:
       lidar_features = lidar
 
-    image_layers = iter(self.image_encoder.items())
-    bev_layers = iter(self.bev_encoder.items())
+    # Process each camera view through the image encoder
+    processed_image_features = []
+    for image_features in image_feature_grids:
+      image_layers = iter(self.image_encoder.items())
 
-    # Stem layer.
-    # In some architectures the stem is not a return layer, so we need to skip it.
-    if len(self.image_encoder.return_layers) > 4:
-      image_features = self.forward_layer_block(image_layers, self.image_encoder.return_layers, image_features)
+      # Stem layer.
+      # In some architectures the stem is not a return layer, so we need to skip it.
+      if len(self.image_encoder.return_layers) > 4:
+        image_features = self.forward_layer_block(image_layers, self.image_encoder.return_layers, image_features)
 
-    # Design taken from SimpleBEV. We don't use the last layer of the reg net and have a skip connection between the
-    # second and third block when upsampling.
-    for _ in range(2):
-      image_features = self.forward_layer_block(image_layers, self.image_encoder.return_layers, image_features)
+      # Design taken from SimpleBEV. We don't use the last layer of the reg net and have a skip connection between the
+      # second and third block when upsampling.
+      for _ in range(2):
+        image_features = self.forward_layer_block(image_layers, self.image_encoder.return_layers, image_features)
 
-    image_features_2 = self.forward_layer_block(image_layers, self.image_encoder.return_layers, image_features)
+      image_features_2 = self.forward_layer_block(image_layers, self.image_encoder.return_layers, image_features)
 
-    image_features = self.upsampling_layer(image_features_2, image_features)
-    image_features = self.depth_layer(image_features)
+      image_features = self.upsampling_layer(image_features_2, image_features)
+      image_features = self.depth_layer(image_features)
 
-    image = image_features.unsqueeze(2)  # We add a pseudo dimension for the sample grid function
+      processed_image_features.append(image_features.unsqueeze(2))  # We add a pseudo dimension for the sample grid function
+
+    # Average processed features from all camera views
+    image = torch.mean(torch.stack(processed_image_features), dim=0)
+
+    # Set image_feature_grids for auxiliary tasks (using the first camera view for now, can be improved)
+    image_feature_grids = [img.unsqueeze(2) for img in image_feature_grids]
     # Repeat for batch dimension. The projection is the same for every image
     grid = self.grid.repeat(batch_size, 1, 1, 1, 1)
 
@@ -230,7 +242,7 @@ class BevEncoder(nn.Module):
     else:
       features = None
 
-    return features, fused_bev_features, image_features
+    return features, fused_bev_features, image_feature_grids
 
   def forward_layer_block(self, layers, return_layers, features):
     """

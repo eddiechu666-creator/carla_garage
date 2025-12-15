@@ -147,6 +147,9 @@
         ]
     },
     "braking_distance_calculation_safety_distance": 10,
+    "camera_360_directions": [0, 90, 180, 270],
+    "camera_360_count": 4,
+    "camera_360_suffixes": ["front", "right", "rear", "left"],
     "camera_fov": 110,
     "camera_height": 512,
     "camera_pos": [
@@ -299,7 +302,7 @@
     "creep_throttle": 0.4,
     "crop_bev": false,
     "crop_bev_height_only_from_behind": 0,
-    "crop_image": 1,
+    "crop_image": 0,
     "cropped_height": 384,
     "cropped_width": 1024,
     "data_roots": [
@@ -438,6 +441,7 @@
     "image_architecture": "regnety_032",
     "image_u_net_output_features": 512,
     "img_horz_anchors": 32,
+    "img_seq_len": 1,
     "img_vert_anchors": 12,
     "inference_direct_controller": true,
     "inital_frames_delay": 40.0,

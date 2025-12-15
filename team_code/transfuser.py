@@ -143,10 +143,11 @@ class TransfuserBackbone(nn.Module):
             image_list (list): list of input images
             lidar_list (list): list of input LiDAR BEV
         '''
+    # Process each camera view separately
     if self.config.normalize_imagenet:
-      image_features = t_u.normalize_imagenet(image)
+      image_features_list = [t_u.normalize_imagenet(img) for img in image]
     else:
-      image_features = image
+      image_features_list = image
 
     if self.lidar_video:
       batch_size = lidar.shape[0]
@@ -155,20 +156,33 @@ class TransfuserBackbone(nn.Module):
     else:
       lidar_features = lidar
 
-    # Generate an iterator for all the layers in the network that one can loop through.
-    image_layers = iter(self.image_encoder.items())
-    lidar_layers = iter(self.lidar_encoder.items())
+    # Process each camera view through the image encoder to get features for auxiliary tasks
+    image_feature_grids = []
+    for img_features in image_features_list:
+      # Create fresh iterators for each camera view
+      image_layers = iter(self.image_encoder.items())
 
-    # Stem layer.
-    # In some architectures the stem is not a return layer, so we need to skip it.
-    if len(self.image_encoder.return_layers) > 4:
-      image_features = self.forward_layer_block(image_layers, self.image_encoder.return_layers, image_features)
+      # Stem layer.
+      # In some architectures the stem is not a return layer, so we need to skip it.
+      if len(self.image_encoder.return_layers) > 4:
+        img_features = self.forward_layer_block(image_layers, self.image_encoder.return_layers, img_features)
+
+      # Loop through all 4 blocks of the network for each camera view
+      for i in range(4):
+        img_features = self.forward_layer_block(image_layers, self.image_encoder.return_layers, img_features)
+
+      image_feature_grids.append(img_features)
+
+    # Average features from all camera views for fusion with LiDAR
+    image_features = torch.mean(torch.stack(image_feature_grids), dim=0)
+
+    # Process LiDAR features
+    lidar_layers = iter(self.lidar_encoder.items())
     if len(self.lidar_encoder.return_layers) > 4:
       lidar_features = self.forward_layer_block(lidar_layers, self.lidar_encoder.return_layers, lidar_features)
 
-    # Loop through the 4 blocks of the network.
+    # Loop through the 4 blocks of the network for LiDAR.
     for i in range(4):
-      image_features = self.forward_layer_block(image_layers, self.image_encoder.return_layers, image_features)
       lidar_features = self.forward_layer_block(lidar_layers, self.lidar_encoder.return_layers, lidar_features)
 
       image_features, lidar_features = self.fuse_features(image_features, lidar_features, i)
@@ -202,7 +216,7 @@ class TransfuserBackbone(nn.Module):
     else:
       features = None
 
-    return features, fused_features, image_feature_grid
+    return features, fused_features, image_feature_grids
 
   def forward_layer_block(self, layers, return_layers, features):
     """

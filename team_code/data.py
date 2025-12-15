@@ -45,14 +45,32 @@ class CARLA_Data(Dataset):  # pylint: disable=locally-disabled, invalid-name
     self.converter = np.uint8(config.converter)
     self.bev_converter = np.uint8(config.bev_converter)
 
-    self.images = []
-    self.images_augmented = []
-    self.semantics = []
-    self.semantics_augmented = []
+    self.images_front = []
+    self.images_left = []
+    self.images_right = []
+    self.images_back = []
+    self.images_augmented_front = []
+    self.images_augmented_left = []
+    self.images_augmented_right = []
+    self.images_augmented_back = []
+    self.semantics_front = []
+    self.semantics_left = []
+    self.semantics_right = []
+    self.semantics_back = []
+    self.semantics_augmented_front = []
+    self.semantics_augmented_left = []
+    self.semantics_augmented_right = []
+    self.semantics_augmented_back = []
     self.bev_semantics = []
     self.bev_semantics_augmented = []
-    self.depth = []
-    self.depth_augmented = []
+    self.depth_front = []
+    self.depth_left = []
+    self.depth_right = []
+    self.depth_back = []
+    self.depth_augmented_front = []
+    self.depth_augmented_left = []
+    self.depth_augmented_right = []
+    self.depth_augmented_back = []
     self.lidars = []
     self.boxes = []
     self.future_boxes = []
@@ -85,7 +103,7 @@ class CARLA_Data(Dataset):  # pylint: disable=locally-disabled, invalid-name
           continue
 
         town = int(re.search('Town(\\d+)', route).group(1))
-        if self.validation and (town not in self.config.val_towns):
+        if self.validation and (town not in self.config.val_towns):#validation验证模式，val_towns验证数据集
           continue
         elif not self.validation and (town in self.config.val_towns):
           continue
@@ -125,14 +143,32 @@ class CARLA_Data(Dataset):  # pylint: disable=locally-disabled, invalid-name
             continue
 
           # load input seq and pred seq jointly
-          image = []
-          image_augmented = []
-          semantic = []
-          semantic_augmented = []
+          image_front = []
+          image_left = []
+          image_right = []
+          image_back = []
+          image_augmented_front = []
+          image_augmented_left = []
+          image_augmented_right = []
+          image_augmented_back = []
+          semantic_front = []
+          semantic_left = []
+          semantic_right = []
+          semantic_back = []
+          semantic_augmented_front = []
+          semantic_augmented_left = []
+          semantic_augmented_right = []
+          semantic_augmented_back = []
           bev_semantic = []
           bev_semantic_augmented = []
-          depth = []
-          depth_augmented = []
+          depth_front = []
+          depth_left = []
+          depth_right = []
+          depth_back = []
+          depth_augmented_front = []
+          depth_augmented_left = []
+          depth_augmented_right = []
+          depth_augmented_back = []
           lidar = []
           box = []
           future_box = []
@@ -142,18 +178,36 @@ class CARLA_Data(Dataset):  # pylint: disable=locally-disabled, invalid-name
           for idx in range(self.config.seq_len):
             if not self.config.use_plant:
 
-              image.append(route_dir + '/rgb' + (f'/{(seq + idx):04}.jpg'))
-              image_augmented.append(route_dir + '/rgb_augmented' + (f'/{(seq + idx):04}.jpg'))
-              semantic.append(route_dir + '/semantics' + (f'/{(seq + idx):04}.png'))
-              semantic_augmented.append(route_dir + '/semantics_augmented' + (f'/{(seq + idx):04}.png'))
+              image_front.append(route_dir + '/rgb/front_' + (f'{(seq + idx):04}.jpg'))
+              image_left.append(route_dir + '/rgb/left_' + (f'{(seq + idx):04}.jpg'))
+              image_right.append(route_dir + '/rgb/right_' + (f'{(seq + idx):04}.jpg'))
+              image_back.append(route_dir + '/rgb/rear_' + (f'{(seq + idx):04}.jpg'))
+              image_augmented_front.append(route_dir + '/rgb/front_' + (f'{(seq + idx):04}.jpg'))
+              image_augmented_left.append(route_dir + '/rgb/left_' + (f'{(seq + idx):04}.jpg'))
+              image_augmented_right.append(route_dir + '/rgb/right_' + (f'{(seq + idx):04}.jpg'))
+              image_augmented_back.append(route_dir + '/rgb/rear_' + (f'{(seq + idx):04}.jpg'))
+              semantic_front.append(route_dir + '/semantics/front_' + (f'{(seq + idx):04}.png'))
+              semantic_left.append(route_dir + '/semantics/left_' + (f'{(seq + idx):04}.png'))
+              semantic_right.append(route_dir + '/semantics/right_' + (f'{(seq + idx):04}.png'))
+              semantic_back.append(route_dir + '/semantics/rear_' + (f'{(seq + idx):04}.png'))
+              semantic_augmented_front.append(route_dir + '/semantics/front_' + (f'{(seq + idx):04}.png'))
+              semantic_augmented_left.append(route_dir + '/semantics/left_' + (f'{(seq + idx):04}.png'))
+              semantic_augmented_right.append(route_dir + '/semantics/right_' + (f'{(seq + idx):04}.png'))
+              semantic_augmented_back.append(route_dir + '/semantics/rear_' + (f'{(seq + idx):04}.png'))
               bev_semantic.append(route_dir + '/bev_semantics' + (f'/{(seq + idx):04}.png'))
               bev_semantic_augmented.append(route_dir + '/bev_semantics_augmented' + (f'/{(seq + idx):04}.png'))
-              depth.append(route_dir + '/depth' + (f'/{(seq + idx):04}.png'))
-              depth_augmented.append(route_dir + '/depth_augmented' + (f'/{(seq + idx):04}.png'))
+              depth_front.append(route_dir + '/depth/front_' + (f'{(seq + idx):04}.png'))
+              depth_left.append(route_dir + '/depth/left_' + (f'{(seq + idx):04}.png'))
+              depth_right.append(route_dir + '/depth/right_' + (f'{(seq + idx):04}.png'))
+              depth_back.append(route_dir + '/depth/rear_' + (f'{(seq + idx):04}.png'))
+              depth_augmented_front.append(route_dir + '/depth/front_' + (f'{(seq + idx):04}.png'))
+              depth_augmented_left.append(route_dir + '/depth/left_' + (f'{(seq + idx):04}.png'))
+              depth_augmented_right.append(route_dir + '/depth/right_' + (f'{(seq + idx):04}.png'))
+              depth_augmented_back.append(route_dir + '/depth/rear_' + (f'{(seq + idx):04}.png'))
               lidar.append(route_dir + '/lidar' + (f'/{(seq + idx):04}.laz'))
 
               if estimate_sem_distribution:
-                semantics_i = self.converter[cv2.imread(semantic[-1], cv2.IMREAD_UNCHANGED)]  # pylint: disable=locally-disabled, unsubscriptable-object
+                semantics_i = self.converter[cv2.imread(semantic_front[-1], cv2.IMREAD_UNCHANGED)]  # pylint: disable=locally-disabled, unsubscriptable-object
                 self.semantic_distribution.extend(semantics_i.flatten().tolist())
 
             forcast_step = int(config.forcast_time / (config.data_save_freq / config.carla_fps) + 0.5)
@@ -188,14 +242,32 @@ class CARLA_Data(Dataset):  # pylint: disable=locally-disabled, invalid-name
             self.temporal_lidars.append(temporal_lidar)
             self.temporal_measurements.append(temporal_measurement)
 
-          self.images.append(image)
-          self.images_augmented.append(image_augmented)
-          self.semantics.append(semantic)
-          self.semantics_augmented.append(semantic_augmented)
+          self.images_front.append(image_front)
+          self.images_left.append(image_left)
+          self.images_right.append(image_right)
+          self.images_back.append(image_back)
+          self.images_augmented_front.append(image_augmented_front)
+          self.images_augmented_left.append(image_augmented_left)
+          self.images_augmented_right.append(image_augmented_right)
+          self.images_augmented_back.append(image_augmented_back)
+          self.semantics_front.append(semantic_front)
+          self.semantics_left.append(semantic_left)
+          self.semantics_right.append(semantic_right)
+          self.semantics_back.append(semantic_back)
+          self.semantics_augmented_front.append(semantic_augmented_front)
+          self.semantics_augmented_left.append(semantic_augmented_left)
+          self.semantics_augmented_right.append(semantic_augmented_right)
+          self.semantics_augmented_back.append(semantic_augmented_back)
           self.bev_semantics.append(bev_semantic)
           self.bev_semantics_augmented.append(bev_semantic_augmented)
-          self.depth.append(depth)
-          self.depth_augmented.append(depth_augmented)
+          self.depth_front.append(depth_front)
+          self.depth_left.append(depth_left)
+          self.depth_right.append(depth_right)
+          self.depth_back.append(depth_back)
+          self.depth_augmented_front.append(depth_augmented_front)
+          self.depth_augmented_left.append(depth_augmented_left)
+          self.depth_augmented_right.append(depth_augmented_right)
+          self.depth_augmented_back.append(depth_augmented_back)
           self.lidars.append(lidar)
           self.boxes.append(box)
           self.future_boxes.append(future_box)
@@ -245,14 +317,32 @@ class CARLA_Data(Dataset):  # pylint: disable=locally-disabled, invalid-name
     # https://github.com/pytorch/pytorch/issues/13246#issuecomment-905703662
     # A workaround is to store the string lists as numpy byte objects
     # because they only have 1 refcount.
-    self.images = np.array(self.images).astype(np.string_)
-    self.images_augmented = np.array(self.images_augmented).astype(np.string_)
-    self.semantics = np.array(self.semantics).astype(np.string_)
-    self.semantics_augmented = np.array(self.semantics_augmented).astype(np.string_)
+    self.images_front = np.array(self.images_front).astype(np.string_)
+    self.images_left = np.array(self.images_left).astype(np.string_)
+    self.images_right = np.array(self.images_right).astype(np.string_)
+    self.images_back = np.array(self.images_back).astype(np.string_)
+    self.images_augmented_front = np.array(self.images_augmented_front).astype(np.string_)
+    self.images_augmented_left = np.array(self.images_augmented_left).astype(np.string_)
+    self.images_augmented_right = np.array(self.images_augmented_right).astype(np.string_)
+    self.images_augmented_back = np.array(self.images_augmented_back).astype(np.string_)
+    self.semantics_front = np.array(self.semantics_front).astype(np.string_)
+    self.semantics_left = np.array(self.semantics_left).astype(np.string_)
+    self.semantics_right = np.array(self.semantics_right).astype(np.string_)
+    self.semantics_back = np.array(self.semantics_back).astype(np.string_)
+    self.semantics_augmented_front = np.array(self.semantics_augmented_front).astype(np.string_)
+    self.semantics_augmented_left = np.array(self.semantics_augmented_left).astype(np.string_)
+    self.semantics_augmented_right = np.array(self.semantics_augmented_right).astype(np.string_)
+    self.semantics_augmented_back = np.array(self.semantics_augmented_back).astype(np.string_)
     self.bev_semantics = np.array(self.bev_semantics).astype(np.string_)
     self.bev_semantics_augmented = np.array(self.bev_semantics_augmented).astype(np.string_)
-    self.depth = np.array(self.depth).astype(np.string_)
-    self.depth_augmented = np.array(self.depth_augmented).astype(np.string_)
+    self.depth_front = np.array(self.depth_front).astype(np.string_)
+    self.depth_left = np.array(self.depth_left).astype(np.string_)
+    self.depth_right = np.array(self.depth_right).astype(np.string_)
+    self.depth_back = np.array(self.depth_back).astype(np.string_)
+    self.depth_augmented_front = np.array(self.depth_augmented_front).astype(np.string_)
+    self.depth_augmented_left = np.array(self.depth_augmented_left).astype(np.string_)
+    self.depth_augmented_right = np.array(self.depth_augmented_right).astype(np.string_)
+    self.depth_augmented_back = np.array(self.depth_augmented_back).astype(np.string_)
     self.lidars = np.array(self.lidars).astype(np.string_)
     self.boxes = np.array(self.boxes).astype(np.string_)
     self.future_boxes = np.array(self.future_boxes).astype(np.string_)
@@ -278,14 +368,32 @@ class CARLA_Data(Dataset):  # pylint: disable=locally-disabled, invalid-name
 
     data = {}
 
-    images = self.images[index]
-    images_augmented = self.images_augmented[index]
-    semantics = self.semantics[index]
-    semantics_augmented = self.semantics_augmented[index]
+    images_front = self.images_front[index]
+    images_left = self.images_left[index]
+    images_right = self.images_right[index]
+    images_back = self.images_back[index]
+    images_augmented_front = self.images_augmented_front[index]
+    images_augmented_left = self.images_augmented_left[index]
+    images_augmented_right = self.images_augmented_right[index]
+    images_augmented_back = self.images_augmented_back[index]
+    semantics_front = self.semantics_front[index]
+    semantics_left = self.semantics_left[index]
+    semantics_right = self.semantics_right[index]
+    semantics_back = self.semantics_back[index]
+    semantics_augmented_front = self.semantics_augmented_front[index]
+    semantics_augmented_left = self.semantics_augmented_left[index]
+    semantics_augmented_right = self.semantics_augmented_right[index]
+    semantics_augmented_back = self.semantics_augmented_back[index]
     bev_semantics = self.bev_semantics[index]
     bev_semantics_augmented = self.bev_semantics_augmented[index]
-    depth = self.depth[index]
-    depth_augmented = self.depth_augmented[index]
+    depth_front = self.depth_front[index]
+    depth_left = self.depth_left[index]
+    depth_right = self.depth_right[index]
+    depth_back = self.depth_back[index]
+    depth_augmented_front = self.depth_augmented_front[index]
+    depth_augmented_left = self.depth_augmented_left[index]
+    depth_augmented_right = self.depth_augmented_right[index]
+    depth_augmented_back = self.depth_augmented_back[index]
     lidars = self.lidars[index]
     boxes = self.boxes[index]
     future_boxes = self.future_boxes[index]
@@ -297,14 +405,32 @@ class CARLA_Data(Dataset):  # pylint: disable=locally-disabled, invalid-name
       temporal_measurements = self.temporal_measurements[index]
 
     # load measurements
-    loaded_images = []
-    loaded_images_augmented = []
-    loaded_semantics = []
-    loaded_semantics_augmented = []
+    loaded_images_front = []
+    loaded_images_left = []
+    loaded_images_right = []
+    loaded_images_back = []
+    loaded_images_augmented_front = []
+    loaded_images_augmented_left = []
+    loaded_images_augmented_right = []
+    loaded_images_augmented_back = []
+    loaded_semantics_front = []
+    loaded_semantics_left = []
+    loaded_semantics_right = []
+    loaded_semantics_back = []
+    loaded_semantics_augmented_front = []
+    loaded_semantics_augmented_left = []
+    loaded_semantics_augmented_right = []
+    loaded_semantics_augmented_back = []
     loaded_bev_semantics = []
     loaded_bev_semantics_augmented = []
-    loaded_depth = []
-    loaded_depth_augmented = []
+    loaded_depth_front = []
+    loaded_depth_left = []
+    loaded_depth_right = []
+    loaded_depth_back = []
+    loaded_depth_augmented_front = []
+    loaded_depth_augmented_left = []
+    loaded_depth_augmented_right = []
+    loaded_depth_augmented_back = []
     loaded_lidars = []
     loaded_boxes = []
     loaded_future_boxes = []
@@ -350,41 +476,83 @@ class CARLA_Data(Dataset):  # pylint: disable=locally-disabled, invalid-name
       if self.config.use_plant:
         cache_key = str(boxes[i], encoding='utf-8')
       else:
-        cache_key = str(images[i], encoding='utf-8')
+        cache_key = str(images_front[i], encoding='utf-8')
 
       # Retrieve data from the disc cache
       if not self.data_cache is None and cache_key in self.data_cache:
-        boxes_i, future_boxes_i, images_i, images_augmented_i, semantics_i, semantics_augmented_i, bev_semantics_i, \
-        bev_semantics_augmented_i, depth_i, depth_augmented_i, lidars_i = self.data_cache[cache_key]
+        boxes_i, future_boxes_i, images_front_i, images_left_i, images_right_i, images_back_i, \
+        images_augmented_front_i, images_augmented_left_i, images_augmented_right_i, images_augmented_back_i, \
+        semantics_front_i, semantics_left_i, semantics_right_i, semantics_back_i, \
+        semantics_augmented_front_i, semantics_augmented_left_i, semantics_augmented_right_i, semantics_augmented_back_i, \
+        bev_semantics_i, bev_semantics_augmented_i, \
+        depth_front_i, depth_left_i, depth_right_i, depth_back_i, \
+        depth_augmented_front_i, depth_augmented_left_i, depth_augmented_right_i, depth_augmented_back_i, \
+        lidars_i = self.data_cache[cache_key]
         if not self.config.use_plant:
-          images_i = cv2.imdecode(images_i, cv2.IMREAD_UNCHANGED)
+          images_front_i = cv2.imdecode(images_front_i, cv2.IMREAD_UNCHANGED)
+          images_left_i = cv2.imdecode(images_left_i, cv2.IMREAD_UNCHANGED)
+          images_right_i = cv2.imdecode(images_right_i, cv2.IMREAD_UNCHANGED)
+          images_back_i = cv2.imdecode(images_back_i, cv2.IMREAD_UNCHANGED)
           if self.config.use_semantic:
-            semantics_i = cv2.imdecode(semantics_i, cv2.IMREAD_UNCHANGED)
+            semantics_front_i = cv2.imdecode(semantics_front_i, cv2.IMREAD_UNCHANGED)
+            semantics_left_i = cv2.imdecode(semantics_left_i, cv2.IMREAD_UNCHANGED)
+            semantics_right_i = cv2.imdecode(semantics_right_i, cv2.IMREAD_UNCHANGED)
+            semantics_back_i = cv2.imdecode(semantics_back_i, cv2.IMREAD_UNCHANGED)
           if self.config.use_bev_semantic:
             bev_semantics_i = cv2.imdecode(bev_semantics_i, cv2.IMREAD_UNCHANGED)
           if self.config.use_depth:
-            depth_i = cv2.imdecode(depth_i, cv2.IMREAD_UNCHANGED)
+            depth_front_i = cv2.imdecode(depth_front_i, cv2.IMREAD_UNCHANGED)
+            depth_left_i = cv2.imdecode(depth_left_i, cv2.IMREAD_UNCHANGED)
+            depth_right_i = cv2.imdecode(depth_right_i, cv2.IMREAD_UNCHANGED)
+            depth_back_i = cv2.imdecode(depth_back_i, cv2.IMREAD_UNCHANGED)
           if self.config.augment:
-            images_augmented_i = cv2.imdecode(images_augmented_i, cv2.IMREAD_UNCHANGED)
+            images_augmented_front_i = cv2.imdecode(images_augmented_front_i, cv2.IMREAD_UNCHANGED)
+            images_augmented_left_i = cv2.imdecode(images_augmented_left_i, cv2.IMREAD_UNCHANGED)
+            images_augmented_right_i = cv2.imdecode(images_augmented_right_i, cv2.IMREAD_UNCHANGED)
+            images_augmented_back_i = cv2.imdecode(images_augmented_back_i, cv2.IMREAD_UNCHANGED)
             if self.config.use_semantic:
-              semantics_augmented_i = cv2.imdecode(semantics_augmented_i, cv2.IMREAD_UNCHANGED)
+              semantics_augmented_front_i = cv2.imdecode(semantics_augmented_front_i, cv2.IMREAD_UNCHANGED)
+              semantics_augmented_left_i = cv2.imdecode(semantics_augmented_left_i, cv2.IMREAD_UNCHANGED)
+              semantics_augmented_right_i = cv2.imdecode(semantics_augmented_right_i, cv2.IMREAD_UNCHANGED)
+              semantics_augmented_back_i = cv2.imdecode(semantics_augmented_back_i, cv2.IMREAD_UNCHANGED)
             if self.config.use_bev_semantic:
               bev_semantics_augmented_i = cv2.imdecode(bev_semantics_augmented_i, cv2.IMREAD_UNCHANGED)
             if self.config.use_depth:
-              depth_augmented_i = cv2.imdecode(depth_augmented_i, cv2.IMREAD_UNCHANGED)
+              depth_augmented_front_i = cv2.imdecode(depth_augmented_front_i, cv2.IMREAD_UNCHANGED)
+              depth_augmented_left_i = cv2.imdecode(depth_augmented_left_i, cv2.IMREAD_UNCHANGED)
+              depth_augmented_right_i = cv2.imdecode(depth_augmented_right_i, cv2.IMREAD_UNCHANGED)
+              depth_augmented_back_i = cv2.imdecode(depth_augmented_back_i, cv2.IMREAD_UNCHANGED)
           las_object_new = laspy.read(lidars_i)
           lidars_i = las_object_new.xyz
 
       # Load data from the disc
       else:
-        semantics_i = None
-        semantics_augmented_i = None
+        semantics_front_i = None
+        semantics_left_i = None
+        semantics_right_i = None
+        semantics_back_i = None
+        semantics_augmented_front_i = None
+        semantics_augmented_left_i = None
+        semantics_augmented_right_i = None
+        semantics_augmented_back_i = None
         bev_semantics_i = None
         bev_semantics_augmented_i = None
-        depth_i = None
-        depth_augmented_i = None
-        images_i = None
-        images_augmented_i = None
+        depth_front_i = None
+        depth_left_i = None
+        depth_right_i = None
+        depth_back_i = None
+        depth_augmented_front_i = None
+        depth_augmented_left_i = None
+        depth_augmented_right_i = None
+        depth_augmented_back_i = None
+        images_front_i = None
+        images_left_i = None
+        images_right_i = None
+        images_back_i = None
+        images_augmented_front_i = None
+        images_augmented_left_i = None
+        images_augmented_right_i = None
+        images_augmented_back_i = None
         lidars_i = None
         future_boxes_i = None
         boxes_i = None
@@ -401,62 +569,143 @@ class CARLA_Data(Dataset):  # pylint: disable=locally-disabled, invalid-name
           las_object = laspy.read(str(lidars[i], encoding='utf-8'))
           lidars_i = las_object.xyz
 
-          images_i = cv2.imread(str(images[i], encoding='utf-8'), cv2.IMREAD_COLOR)
-          images_i = cv2.cvtColor(images_i, cv2.COLOR_BGR2RGB)
-          images_i = t_u.crop_array(self.config, images_i)
+          images_front_i = cv2.imread(str(images_front[i], encoding='utf-8'), cv2.IMREAD_COLOR)
+          images_front_i = cv2.cvtColor(images_front_i, cv2.COLOR_BGR2RGB)
+          images_front_i = t_u.crop_array(self.config, images_front_i)
+
+          images_left_i = cv2.imread(str(images_left[i], encoding='utf-8'), cv2.IMREAD_COLOR)
+          images_left_i = cv2.cvtColor(images_left_i, cv2.COLOR_BGR2RGB)
+          images_left_i = t_u.crop_array(self.config, images_left_i)
+
+          images_right_i = cv2.imread(str(images_right[i], encoding='utf-8'), cv2.IMREAD_COLOR)
+          images_right_i = cv2.cvtColor(images_right_i, cv2.COLOR_BGR2RGB)
+          images_right_i = t_u.crop_array(self.config, images_right_i)
+
+          images_back_i = cv2.imread(str(images_back[i], encoding='utf-8'), cv2.IMREAD_COLOR)
+          images_back_i = cv2.cvtColor(images_back_i, cv2.COLOR_BGR2RGB)
+          images_back_i = t_u.crop_array(self.config, images_back_i)
 
           if self.config.use_semantic:
-            semantics_i = cv2.imread(str(semantics[i], encoding='utf-8'), cv2.IMREAD_UNCHANGED)
-            semantics_i = t_u.crop_array(self.config, semantics_i)
+            semantics_front_i = cv2.imread(str(semantics_front[i], encoding='utf-8'), cv2.IMREAD_UNCHANGED)
+            semantics_front_i = t_u.crop_array(self.config, semantics_front_i)
+            semantics_left_i = cv2.imread(str(semantics_left[i], encoding='utf-8'), cv2.IMREAD_UNCHANGED)
+            semantics_left_i = t_u.crop_array(self.config, semantics_left_i)
+            semantics_right_i = cv2.imread(str(semantics_right[i], encoding='utf-8'), cv2.IMREAD_UNCHANGED)
+            semantics_right_i = t_u.crop_array(self.config, semantics_right_i)
+            semantics_back_i = cv2.imread(str(semantics_back[i], encoding='utf-8'), cv2.IMREAD_UNCHANGED)
+            semantics_back_i = t_u.crop_array(self.config, semantics_back_i)
           if self.config.use_bev_semantic:
             bev_semantics_i = cv2.imread(str(bev_semantics[i], encoding='utf-8'), cv2.IMREAD_UNCHANGED)
           if self.config.use_depth:
-            depth_i = cv2.imread(str(depth[i], encoding='utf-8'), cv2.IMREAD_UNCHANGED)
-            depth_i = t_u.crop_array(self.config, depth_i)
+            depth_front_i = cv2.imread(str(depth_front[i], encoding='utf-8'), cv2.IMREAD_UNCHANGED)
+            depth_front_i = t_u.crop_array(self.config, depth_front_i)
+            depth_left_i = cv2.imread(str(depth_left[i], encoding='utf-8'), cv2.IMREAD_UNCHANGED)
+            depth_left_i = t_u.crop_array(self.config, depth_left_i)
+            depth_right_i = cv2.imread(str(depth_right[i], encoding='utf-8'), cv2.IMREAD_UNCHANGED)
+            depth_right_i = t_u.crop_array(self.config, depth_right_i)
+            depth_back_i = cv2.imread(str(depth_back[i], encoding='utf-8'), cv2.IMREAD_UNCHANGED)
+            depth_back_i = t_u.crop_array(self.config, depth_back_i)
           if self.config.augment:
-            images_augmented_i = cv2.imread(str(images_augmented[i], encoding='utf-8'), cv2.IMREAD_COLOR)
-            images_augmented_i = cv2.cvtColor(images_augmented_i, cv2.COLOR_BGR2RGB)
-            images_augmented_i = t_u.crop_array(self.config, images_augmented_i)
+            images_augmented_front_i = cv2.imread(str(images_augmented_front[i], encoding='utf-8'), cv2.IMREAD_COLOR)
+            images_augmented_front_i = cv2.cvtColor(images_augmented_front_i, cv2.COLOR_BGR2RGB)
+            images_augmented_front_i = t_u.crop_array(self.config, images_augmented_front_i)
+            images_augmented_left_i = cv2.imread(str(images_augmented_left[i], encoding='utf-8'), cv2.IMREAD_COLOR)
+            images_augmented_left_i = cv2.cvtColor(images_augmented_left_i, cv2.COLOR_BGR2RGB)
+            images_augmented_left_i = t_u.crop_array(self.config, images_augmented_left_i)
+            images_augmented_right_i = cv2.imread(str(images_augmented_right[i], encoding='utf-8'), cv2.IMREAD_COLOR)
+            images_augmented_right_i = cv2.cvtColor(images_augmented_right_i, cv2.COLOR_BGR2RGB)
+            images_augmented_right_i = t_u.crop_array(self.config, images_augmented_right_i)
+            images_augmented_back_i = cv2.imread(str(images_augmented_back[i], encoding='utf-8'), cv2.IMREAD_COLOR)
+            images_augmented_back_i = cv2.cvtColor(images_augmented_back_i, cv2.COLOR_BGR2RGB)
+            images_augmented_back_i = t_u.crop_array(self.config, images_augmented_back_i)
             if self.config.use_semantic:
-              semantics_augmented_i = cv2.imread(str(semantics_augmented[i], encoding='utf-8'), cv2.IMREAD_UNCHANGED)
-              semantics_augmented_i = t_u.crop_array(self.config, semantics_augmented_i)
+              semantics_augmented_front_i = cv2.imread(str(semantics_augmented_front[i], encoding='utf-8'), cv2.IMREAD_UNCHANGED)
+              semantics_augmented_front_i = t_u.crop_array(self.config, semantics_augmented_front_i)
+              semantics_augmented_left_i = cv2.imread(str(semantics_augmented_left[i], encoding='utf-8'), cv2.IMREAD_UNCHANGED)
+              semantics_augmented_left_i = t_u.crop_array(self.config, semantics_augmented_left_i)
+              semantics_augmented_right_i = cv2.imread(str(semantics_augmented_right[i], encoding='utf-8'), cv2.IMREAD_UNCHANGED)
+              semantics_augmented_right_i = t_u.crop_array(self.config, semantics_augmented_right_i)
+              semantics_augmented_back_i = cv2.imread(str(semantics_augmented_back[i], encoding='utf-8'), cv2.IMREAD_UNCHANGED)
+              semantics_augmented_back_i = t_u.crop_array(self.config, semantics_augmented_back_i)
             if self.config.use_bev_semantic:
               bev_semantics_augmented_i = cv2.imread(str(bev_semantics_augmented[i], encoding='utf-8'),
                                                      cv2.IMREAD_UNCHANGED)
 
             if self.config.use_depth:
-              depth_augmented_i = cv2.imread(str(depth_augmented[i], encoding='utf-8'), cv2.IMREAD_UNCHANGED)
-              depth_augmented_i = t_u.crop_array(self.config, depth_augmented_i)
+              depth_augmented_front_i = cv2.imread(str(depth_augmented_front[i], encoding='utf-8'), cv2.IMREAD_UNCHANGED)
+              depth_augmented_front_i = t_u.crop_array(self.config, depth_augmented_front_i)
+              depth_augmented_left_i = cv2.imread(str(depth_augmented_left[i], encoding='utf-8'), cv2.IMREAD_UNCHANGED)
+              depth_augmented_left_i = t_u.crop_array(self.config, depth_augmented_left_i)
+              depth_augmented_right_i = cv2.imread(str(depth_augmented_right[i], encoding='utf-8'), cv2.IMREAD_UNCHANGED)
+              depth_augmented_right_i = t_u.crop_array(self.config, depth_augmented_right_i)
+              depth_augmented_back_i = cv2.imread(str(depth_augmented_back[i], encoding='utf-8'), cv2.IMREAD_UNCHANGED)
+              depth_augmented_back_i = t_u.crop_array(self.config, depth_augmented_back_i)
 
         # Store data inside disc cache
         if not self.data_cache is None:
           # We want to cache the images in jpg format instead of uncompressed, to reduce memory usage
-          compressed_image_i = None
-          compressed_image_augmented_i = None
-          compressed_semantic_i = None
-          compressed_semantic_augmented_i = None
+          compressed_image_front_i = None
+          compressed_image_left_i = None
+          compressed_image_right_i = None
+          compressed_image_back_i = None
+          compressed_image_augmented_front_i = None
+          compressed_image_augmented_left_i = None
+          compressed_image_augmented_right_i = None
+          compressed_image_augmented_back_i = None
+          compressed_semantic_front_i = None
+          compressed_semantic_left_i = None
+          compressed_semantic_right_i = None
+          compressed_semantic_back_i = None
+          compressed_semantic_augmented_front_i = None
+          compressed_semantic_augmented_left_i = None
+          compressed_semantic_augmented_right_i = None
+          compressed_semantic_augmented_back_i = None
           compressed_bev_semantic_i = None
           compressed_bev_semantic_augmented_i = None
-          compressed_depth_i = None
-          compressed_depth_augmented_i = None
+          compressed_depth_front_i = None
+          compressed_depth_left_i = None
+          compressed_depth_right_i = None
+          compressed_depth_back_i = None
+          compressed_depth_augmented_front_i = None
+          compressed_depth_augmented_left_i = None
+          compressed_depth_augmented_right_i = None
+          compressed_depth_augmented_back_i = None
           compressed_lidar_i = None
 
           if not self.config.use_plant:
-            _, compressed_image_i = cv2.imencode('.jpg', images_i)
+            _, compressed_image_front_i = cv2.imencode('.jpg', images_front_i)
+            _, compressed_image_left_i = cv2.imencode('.jpg', images_left_i)
+            _, compressed_image_right_i = cv2.imencode('.jpg', images_right_i)
+            _, compressed_image_back_i = cv2.imencode('.jpg', images_back_i)
             if self.config.use_semantic:
-              _, compressed_semantic_i = cv2.imencode('.png', semantics_i)
+              _, compressed_semantic_front_i = cv2.imencode('.png', semantics_front_i)
+              _, compressed_semantic_left_i = cv2.imencode('.png', semantics_left_i)
+              _, compressed_semantic_right_i = cv2.imencode('.png', semantics_right_i)
+              _, compressed_semantic_back_i = cv2.imencode('.png', semantics_back_i)
             if self.config.use_bev_semantic:
               _, compressed_bev_semantic_i = cv2.imencode('.png', bev_semantics_i)
             if self.config.use_depth:
-              _, compressed_depth_i = cv2.imencode('.png', depth_i)
+              _, compressed_depth_front_i = cv2.imencode('.png', depth_front_i)
+              _, compressed_depth_left_i = cv2.imencode('.png', depth_left_i)
+              _, compressed_depth_right_i = cv2.imencode('.png', depth_right_i)
+              _, compressed_depth_back_i = cv2.imencode('.png', depth_back_i)
             if self.config.augment:
-              _, compressed_image_augmented_i = cv2.imencode('.jpg', images_augmented_i)
+              _, compressed_image_augmented_front_i = cv2.imencode('.jpg', images_augmented_front_i)
+              _, compressed_image_augmented_left_i = cv2.imencode('.jpg', images_augmented_left_i)
+              _, compressed_image_augmented_right_i = cv2.imencode('.jpg', images_augmented_right_i)
+              _, compressed_image_augmented_back_i = cv2.imencode('.jpg', images_augmented_back_i)
               if self.config.use_semantic:
-                _, compressed_semantic_augmented_i = cv2.imencode('.png', semantics_augmented_i)
+                _, compressed_semantic_augmented_front_i = cv2.imencode('.png', semantics_augmented_front_i)
+                _, compressed_semantic_augmented_left_i = cv2.imencode('.png', semantics_augmented_left_i)
+                _, compressed_semantic_augmented_right_i = cv2.imencode('.png', semantics_augmented_right_i)
+                _, compressed_semantic_augmented_back_i = cv2.imencode('.png', semantics_augmented_back_i)
               if self.config.use_bev_semantic:
                 _, compressed_bev_semantic_augmented_i = cv2.imencode('.png', bev_semantics_augmented_i)
               if self.config.use_depth:
-                _, compressed_depth_augmented_i = cv2.imencode('.png', depth_augmented_i)
+                _, compressed_depth_augmented_front_i = cv2.imencode('.png', depth_augmented_front_i)
+                _, compressed_depth_augmented_left_i = cv2.imencode('.png', depth_augmented_left_i)
+                _, compressed_depth_augmented_right_i = cv2.imencode('.png', depth_augmented_right_i)
+                _, compressed_depth_augmented_back_i = cv2.imencode('.png', depth_augmented_back_i)
 
             # LiDAR is hard to compress so we use a special purpose format.
             header = laspy.LasHeader(point_format=self.config.point_format)
@@ -473,16 +722,33 @@ class CARLA_Data(Dataset):  # pylint: disable=locally-disabled, invalid-name
 
             compressed_lidar_i.seek(0)  # Resets file handle to the start
 
-          self.data_cache[cache_key] = (boxes_i, future_boxes_i, compressed_image_i, compressed_image_augmented_i,
-                                        compressed_semantic_i, compressed_semantic_augmented_i,
-                                        compressed_bev_semantic_i, compressed_bev_semantic_augmented_i,
-                                        compressed_depth_i, compressed_depth_augmented_i, compressed_lidar_i)
+          self.data_cache[cache_key] = (boxes_i, future_boxes_i, \
+                                        compressed_image_front_i, compressed_image_left_i, compressed_image_right_i, compressed_image_back_i, \
+                                        compressed_image_augmented_front_i, compressed_image_augmented_left_i, compressed_image_augmented_right_i, compressed_image_augmented_back_i, \
+                                        compressed_semantic_front_i, compressed_semantic_left_i, compressed_semantic_right_i, compressed_semantic_back_i, \
+                                        compressed_semantic_augmented_front_i, compressed_semantic_augmented_left_i, compressed_semantic_augmented_right_i, compressed_semantic_augmented_back_i, \
+                                        compressed_bev_semantic_i, compressed_bev_semantic_augmented_i, \
+                                        compressed_depth_front_i, compressed_depth_left_i, compressed_depth_right_i, compressed_depth_back_i, \
+                                        compressed_depth_augmented_front_i, compressed_depth_augmented_left_i, compressed_depth_augmented_right_i, compressed_depth_augmented_back_i, \
+                                        compressed_lidar_i)
 
-      loaded_images.append(images_i)
-      loaded_images_augmented.append(images_augmented_i)
+      loaded_images_front.append(images_front_i)
+      loaded_images_left.append(images_left_i)
+      loaded_images_right.append(images_right_i)
+      loaded_images_back.append(images_back_i)
+      loaded_images_augmented_front.append(images_augmented_front_i)
+      loaded_images_augmented_left.append(images_augmented_left_i)
+      loaded_images_augmented_right.append(images_augmented_right_i)
+      loaded_images_augmented_back.append(images_augmented_back_i)
       if self.config.use_semantic:
-        loaded_semantics.append(semantics_i)
-        loaded_semantics_augmented.append(semantics_augmented_i)
+        loaded_semantics_front.append(semantics_front_i)
+        loaded_semantics_left.append(semantics_left_i)
+        loaded_semantics_right.append(semantics_right_i)
+        loaded_semantics_back.append(semantics_back_i)
+        loaded_semantics_augmented_front.append(semantics_augmented_front_i)
+        loaded_semantics_augmented_left.append(semantics_augmented_left_i)
+        loaded_semantics_augmented_right.append(semantics_augmented_right_i)
+        loaded_semantics_augmented_back.append(semantics_augmented_back_i)
       if self.config.use_bev_semantic:
         # NOTE the BEV label can unfortunately only be saved up to 2.0 ppm resolution. We upscale it here.
         # If you change these values you might need to change the up-scaling as well.
@@ -499,8 +765,14 @@ class CARLA_Data(Dataset):  # pylint: disable=locally-disabled, invalid-name
         loaded_bev_semantics.append(bev_semantics_i)
         loaded_bev_semantics_augmented.append(bev_semantics_augmented_i)
       if self.config.use_depth:
-        loaded_depth.append(depth_i)
-        loaded_depth_augmented.append(depth_augmented_i)
+        loaded_depth_front.append(depth_front_i)
+        loaded_depth_left.append(depth_left_i)
+        loaded_depth_right.append(depth_right_i)
+        loaded_depth_back.append(depth_back_i)
+        loaded_depth_augmented_front.append(depth_augmented_front_i)
+        loaded_depth_augmented_left.append(depth_augmented_left_i)
+        loaded_depth_augmented_right.append(depth_augmented_right_i)
+        loaded_depth_augmented_back.append(depth_augmented_back_i)
       loaded_lidars.append(lidars_i)
       loaded_boxes.append(boxes_i)
       loaded_future_boxes.append(future_boxes_i)
@@ -525,7 +797,7 @@ class CARLA_Data(Dataset):  # pylint: disable=locally-disabled, invalid-name
     current_measurement = loaded_measurements[self.config.seq_len - 1]
 
     # Determine whether the augmented camera or the normal camera is used.
-    if random.random() <= self.config.augment_percentage and self.config.augment and loaded_images_augmented[
+    if random.random() <= self.config.augment_percentage and self.config.augment and loaded_images_augmented_front[
         self.config.seq_len - 1] is not None:
       augment_sample = True
       aug_rotation = current_measurement['augmentation_rotation']
@@ -538,45 +810,86 @@ class CARLA_Data(Dataset):  # pylint: disable=locally-disabled, invalid-name
     if not self.config.use_plant:
       if self.config.augment and augment_sample:
         if self.config.use_color_aug:
-          processed_image = self.image_augmenter_func(image=loaded_images_augmented[self.config.seq_len - 1])
+          processed_image_front = self.image_augmenter_func(image=loaded_images_augmented_front[self.config.seq_len - 1])
+          processed_image_left = self.image_augmenter_func(image=loaded_images_augmented_left[self.config.seq_len - 1])
+          processed_image_right = self.image_augmenter_func(image=loaded_images_augmented_right[self.config.seq_len - 1])
+          processed_image_back = self.image_augmenter_func(image=loaded_images_augmented_back[self.config.seq_len - 1])
         else:
-          processed_image = loaded_images_augmented[self.config.seq_len - 1]
+          processed_image_front = loaded_images_augmented_front[self.config.seq_len - 1]
+          processed_image_left = loaded_images_augmented_left[self.config.seq_len - 1]
+          processed_image_right = loaded_images_augmented_right[self.config.seq_len - 1]
+          processed_image_back = loaded_images_augmented_back[self.config.seq_len - 1]
 
         if self.config.use_semantic:
-          semantics_i = self.converter[loaded_semantics_augmented[self.config.seq_len - 1]]  # pylint: disable=locally-disabled, unsubscriptable-object
+          semantics_front_i = self.converter[loaded_semantics_augmented_front[self.config.seq_len - 1]]  # pylint: disable=locally-disabled, unsubscriptable-object
+          semantics_left_i = self.converter[loaded_semantics_augmented_left[self.config.seq_len - 1]]  # pylint: disable=locally-disabled, unsubscriptable-object
+          semantics_right_i = self.converter[loaded_semantics_augmented_right[self.config.seq_len - 1]]  # pylint: disable=locally-disabled, unsubscriptable-object
+          semantics_back_i = self.converter[loaded_semantics_augmented_back[self.config.seq_len - 1]]  # pylint: disable=locally-disabled, unsubscriptable-object
         if self.config.use_bev_semantic:
           bev_semantics_i = self.bev_converter[loaded_bev_semantics_augmented[self.config.seq_len - 1]]  # pylint: disable=locally-disabled, unsubscriptable-object
         if self.config.use_depth:
           # We saved the data in 8 bit and now convert back to float.
-          depth_i = loaded_depth_augmented[self.config.seq_len - 1].astype(np.float32) / 255.0  # pylint: disable=locally-disabled, unsubscriptable-object
+          depth_front_i = loaded_depth_augmented_front[self.config.seq_len - 1].astype(np.float32) / 255.0  # pylint: disable=locally-disabled, unsubscriptable-object
+          depth_left_i = loaded_depth_augmented_left[self.config.seq_len - 1].astype(np.float32) / 255.0  # pylint: disable=locally-disabled, unsubscriptable-object
+          depth_right_i = loaded_depth_augmented_right[self.config.seq_len - 1].astype(np.float32) / 255.0  # pylint: disable=locally-disabled, unsubscriptable-object
+          depth_back_i = loaded_depth_augmented_back[self.config.seq_len - 1].astype(np.float32) / 255.0  # pylint: disable=locally-disabled, unsubscriptable-object
 
       else:
         if self.config.use_color_aug:
-          processed_image = self.image_augmenter_func(image=loaded_images[self.config.seq_len - 1])
+          processed_image_front = self.image_augmenter_func(image=loaded_images_front[self.config.seq_len - 1])
+          processed_image_left = self.image_augmenter_func(image=loaded_images_left[self.config.seq_len - 1])
+          processed_image_right = self.image_augmenter_func(image=loaded_images_right[self.config.seq_len - 1])
+          processed_image_back = self.image_augmenter_func(image=loaded_images_back[self.config.seq_len - 1])
         else:
-          processed_image = loaded_images[self.config.seq_len - 1]
+          processed_image_front = loaded_images_front[self.config.seq_len - 1]
+          processed_image_left = loaded_images_left[self.config.seq_len - 1]
+          processed_image_right = loaded_images_right[self.config.seq_len - 1]
+          processed_image_back = loaded_images_back[self.config.seq_len - 1]
 
         if self.config.use_semantic:
-          semantics_i = self.converter[loaded_semantics[self.config.seq_len - 1]]  # pylint: disable=locally-disabled, unsubscriptable-object
+          semantics_front_i = self.converter[loaded_semantics_front[self.config.seq_len - 1]]  # pylint: disable=locally-disabled, unsubscriptable-object
+          semantics_left_i = self.converter[loaded_semantics_left[self.config.seq_len - 1]]  # pylint: disable=locally-disabled, unsubscriptable-object
+          semantics_right_i = self.converter[loaded_semantics_right[self.config.seq_len - 1]]  # pylint: disable=locally-disabled, unsubscriptable-object
+          semantics_back_i = self.converter[loaded_semantics_back[self.config.seq_len - 1]]  # pylint: disable=locally-disabled, unsubscriptable-object
         if self.config.use_bev_semantic:
           bev_semantics_i = self.bev_converter[loaded_bev_semantics[self.config.seq_len - 1]]  # pylint: disable=locally-disabled, unsubscriptable-object
         if self.config.use_depth:
-          depth_i = loaded_depth[self.config.seq_len - 1].astype(np.float32) / 255.0  # pylint: disable=locally-disabled, unsubscriptable-object
+          depth_front_i = loaded_depth_front[self.config.seq_len - 1].astype(np.float32) / 255.0  # pylint: disable=locally-disabled, unsubscriptable-object
+          depth_left_i = loaded_depth_left[self.config.seq_len - 1].astype(np.float32) / 255.0  # pylint: disable=locally-disabled, unsubscriptable-object
+          depth_right_i = loaded_depth_right[self.config.seq_len - 1].astype(np.float32) / 255.0  # pylint: disable=locally-disabled, unsubscriptable-object
+          depth_back_i = loaded_depth_back[self.config.seq_len - 1].astype(np.float32) / 255.0  # pylint: disable=locally-disabled, unsubscriptable-object
 
       # The indexing is an elegant way to down-sample the semantic images without interpolation or changing the dtype
       if self.config.use_semantic:
-        data['semantic'] = semantics_i[::self.config.perspective_downsample_factor, ::self.config.
-                                       perspective_downsample_factor]
+        data['semantic_front'] = semantics_front_i[::self.config.perspective_downsample_factor, ::self.config.perspective_downsample_factor]
+        data['semantic_left'] = semantics_left_i[::self.config.perspective_downsample_factor, ::self.config.perspective_downsample_factor]
+        data['semantic_right'] = semantics_right_i[::self.config.perspective_downsample_factor, ::self.config.perspective_downsample_factor]
+        data['semantic_back'] = semantics_back_i[::self.config.perspective_downsample_factor, ::self.config.perspective_downsample_factor]
       if self.config.use_bev_semantic:
         data['bev_semantic'] = bev_semantics_i
       if self.config.use_depth:
         # OpenCV uses Col, Row format
-        data['depth'] = cv2.resize(depth_i,
-                                   dsize=(depth_i.shape[1] // self.config.perspective_downsample_factor,
-                                          depth_i.shape[0] // self.config.perspective_downsample_factor),
-                                   interpolation=cv2.INTER_LINEAR)
+        data['depth_front'] = cv2.resize(depth_front_i,
+                                         dsize=(depth_front_i.shape[1] // self.config.perspective_downsample_factor,
+                                                depth_front_i.shape[0] // self.config.perspective_downsample_factor),
+                                         interpolation=cv2.INTER_LINEAR)
+        data['depth_left'] = cv2.resize(depth_left_i,
+                                        dsize=(depth_left_i.shape[1] // self.config.perspective_downsample_factor,
+                                               depth_left_i.shape[0] // self.config.perspective_downsample_factor),
+                                        interpolation=cv2.INTER_LINEAR)
+        data['depth_right'] = cv2.resize(depth_right_i,
+                                         dsize=(depth_right_i.shape[1] // self.config.perspective_downsample_factor,
+                                                depth_right_i.shape[0] // self.config.perspective_downsample_factor),
+                                         interpolation=cv2.INTER_LINEAR)
+        data['depth_back'] = cv2.resize(depth_back_i,
+                                        dsize=(depth_back_i.shape[1] // self.config.perspective_downsample_factor,
+                                               depth_back_i.shape[0] // self.config.perspective_downsample_factor),
+                                        interpolation=cv2.INTER_LINEAR)
       # The transpose change the image into pytorch (C,H,W) format
-      data['rgb'] = np.transpose(processed_image, (2, 0, 1))
+      data['rgb_front'] = np.transpose(processed_image_front, (2, 0, 1))
+      data['rgb_left'] = np.transpose(processed_image_left, (2, 0, 1))
+      data['rgb_right'] = np.transpose(processed_image_right, (2, 0, 1))
+      data['rgb_back'] = np.transpose(processed_image_back, (2, 0, 1))
 
     # need to concatenate seq data here and align to the same coordinate
     lidars = []

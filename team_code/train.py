@@ -808,9 +808,16 @@ class Engine(object):
                                     velocity=ego_vel)
     elif self.args.backbone in ('transFuser', 'aim', 'bev_encoder'):
       checkpoint = data['route'][:, :self.config.predict_checkpoint_len].to(self.device, dtype=torch.float32)
-      rgb = data['rgb'].to(self.device, dtype=torch.float32)
+      rgb_front = data['rgb_front'].to(self.device, dtype=torch.float32)
+      rgb_left = data['rgb_left'].to(self.device, dtype=torch.float32)
+      rgb_right = data['rgb_right'].to(self.device, dtype=torch.float32)
+      rgb_back = data['rgb_back'].to(self.device, dtype=torch.float32)
       if self.config.use_semantic:
-        semantic_label = data['semantic'].to(self.device, dtype=torch.long)
+        semantic_front_label = data['semantic_front'].to(self.device, dtype=torch.long)
+        semantic_left_label = data['semantic_left'].to(self.device, dtype=torch.long)
+        semantic_right_label = data['semantic_right'].to(self.device, dtype=torch.long)
+        semantic_back_label = data['semantic_back'].to(self.device, dtype=torch.long)
+        semantic_label = (semantic_front_label, semantic_left_label, semantic_right_label, semantic_back_label)
       else:
         semantic_label = None
       if self.config.use_bev_semantic:
@@ -818,7 +825,11 @@ class Engine(object):
       else:
         bev_semantic_label = None
       if self.config.use_depth:
-        depth_label = data['depth'].to(self.device, dtype=torch.float32)
+        depth_front_label = data['depth_front'].to(self.device, dtype=torch.float32)
+        depth_left_label = data['depth_left'].to(self.device, dtype=torch.float32)
+        depth_right_label = data['depth_right'].to(self.device, dtype=torch.float32)
+        depth_back_label = data['depth_back'].to(self.device, dtype=torch.float32)
+        depth_label = (depth_front_label, depth_left_label, depth_right_label, depth_back_label)
       else:
         depth_label = None
       if self.config.lidar_seq_len > 1:
@@ -834,7 +845,10 @@ class Engine(object):
       pred_depth, \
       pred_bounding_box, _, \
       pred_wp_1, \
-      selected_path = self.model(rgb=rgb,
+      selected_path = self.model(rgb_front=rgb_front,
+                          rgb_left=rgb_left,
+                          rgb_right=rgb_right,
+                          rgb_back=rgb_back,
                           lidar_bev=lidar,
                           target_point=target_point,
                           ego_vel=ego_vel,
@@ -916,14 +930,17 @@ class Engine(object):
 
         visualize_model(self.vis_save_path,
                         self.step,
-                        rgb,
+                        rgb_front,
+                        rgb_left,
+                        rgb_right,
+                        rgb_back,
                         lidar,
                         target_point,
                         pred_wp,
                         target_point_next=target_point_next if self.config.two_tp_input else None,
-                        pred_semantic=pred_semantic,
+                        pred_semantic_tuple=pred_semantic,
                         pred_bev_semantic=pred_bev_semantic,
-                        pred_depth=pred_depth,
+                        pred_depth_tuple=pred_depth,
                         pred_checkpoint=pred_checkpoint,
                         pred_speed=F.softmax(pred_target_speed, dim=1) if pred_target_speed is not None else None,
                         pred_bb=pred_bounding_box,
