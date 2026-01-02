@@ -105,9 +105,35 @@ class LeaderboardEvaluator(object):
             print(f"Starting CARLA Docker container on port {args.port}...")
             self.ServerDocker.reset(args.host, args.port)
     
-        # 等待Docker容器启动
-        print("Waiting for CARLA server to initialize...")
-        time.sleep(10)  # 增加等待时间确保服务器完全启动
+            # 等待Docker容器启动并检查端口可用性
+            print("Waiting for CARLA server to initialize...")
+            max_wait_time = 120  # 最多等待120秒
+            check_interval = 5   # 每5秒检查一次
+            waited_time = 0
+            
+            while waited_time < max_wait_time:
+                time.sleep(check_interval)
+                waited_time += check_interval
+                
+                # 尝试连接端口检查CARLA是否ready
+                try:
+                    test_socket = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+                    test_socket.settimeout(2)
+                    result = test_socket.connect_ex((args.host, args.port))
+                    test_socket.close()
+                    
+                    if result == 0:
+                        print(f"CARLA server is responding on port {args.port} after {waited_time} seconds")
+                        # 额外等待10秒确保完全ready
+                        time.sleep(10)
+                        break
+                    else:
+                        print(f"Waiting... ({waited_time}s elapsed)")
+                except Exception as e:
+                    print(f"Waiting... ({waited_time}s elapsed)")
+            
+            if waited_time >= max_wait_time:
+                print(f"Warning: CARLA server may not be ready after {max_wait_time}s, proceeding anyway...")
         #删去self.ServerDocker.reset(args.host, args.port)
 
         # Setup the simulation
@@ -189,10 +215,15 @@ class LeaderboardEvaluator(object):
             self.manager.cleanup()
 
         # Make sure no sensors are left streaming
-        alive_sensors = self.world.get_actors().filter('*sensor*')
-        for sensor in alive_sensors:
-            sensor.stop()
-            sensor.destroy()
+        # Check if world exists before trying to access it
+        if self.world is not None:
+            try:
+                alive_sensors = self.world.get_actors().filter('*sensor*')
+                for sensor in alive_sensors:
+                    sensor.stop()
+                    sensor.destroy()
+            except Exception as e:
+                print(f"\n\033[93mWarning: Failed to cleanup sensors: {e}\033[0m")
 
 
     def find_free_port(self, start_port=2_000, end_port=40_000):
@@ -357,6 +388,14 @@ class LeaderboardEvaluator(object):
 
         print("\n\033[1m========= Preparing {} (repetition {}) =========\033[0m".format(config.name, config.repetition_index))
 
+        # Generate route_date_string at the beginning for statistics
+        now = datetime.now()
+        route_string = pathlib.Path(args.routes).stem + '_'
+        route_string += f'route{config.index}'
+        route_date_string = route_string + '_' + '_'.join(
+            map(lambda x: '%02d' % x, (now.month, now.day, now.hour, now.minute, now.second))
+        )
+
         # Prepare the statistics of the route
         route_name = f"{config.name}_rep{config.repetition_index}"
         self.statistics_manager.create_route_data(route_name, config.index)
@@ -375,7 +414,7 @@ class LeaderboardEvaluator(object):
             print(f"\n{traceback.format_exc()}\033[0m")
 
             entry_status, crash_message = FAILURE_MESSAGES["Simulation"]
-            self._register_statistics(config.index, entry_status, crash_message)
+            self._register_statistics(route_date_string, config.index, entry_status, crash_message)
             self._cleanup()
             return True
 
@@ -383,14 +422,6 @@ class LeaderboardEvaluator(object):
 
         # Set up the user's agent, and the timer to avoid freezing the simulation
         try:
-            now = datetime.now()
-            # route_string = pathlib.Path(os.environ.get('ROUTES', '')).stem + '_'
-            route_string = pathlib.Path(args.routes).stem + '_'
-            route_string += f'route{config.index}'
-            route_date_string = route_string + '_' + '_'.join(
-                map(lambda x: '%02d' % x, (now.month, now.day, now.hour, now.minute, now.second))
-            )
-
             self._agent_watchdog = Watchdog(args.timeout)
             self._agent_watchdog.start()
             agent_class_name = getattr(self.module_agent, 'get_entry_point')()
@@ -551,7 +582,7 @@ def main():
                         help='Run with debug output', default=0)
     parser.add_argument('--record', type=str, default='',
                         help='Use CARLA recording feature to create a recording of the scenario')
-    parser.add_argument('--timeout', default=60.0, type=float,
+    parser.add_argument('--timeout', default=120.0, type=float,
                         help='Set the CARLA client timeout value in seconds')
 
     # simulation setup
@@ -581,6 +612,8 @@ def main():
                         help='Use docker to run CARLA off-screen, this is typically for running CARLA on server')
     parser.add_argument('--docker-name', type=str, default='',
                         help='Specify Docker container name for this task')
+    parser.add_argument('--gpu', type=str, default='0',
+                        help='GPU device ID to use for Docker container (default: 0)')
     arguments = parser.parse_args()
 
 # yipeng: setting proxy connection
@@ -592,7 +625,7 @@ def main():
     if arguments.docker:
         docker_params = {
             'docker_name': arguments.docker, 
-            'gpu': '0', 
+            'gpu': arguments.gpu,  # 使用命令行参数指定的GPU
             'quality_level': 'Epic',
             'custom_container_name': getattr(arguments, 'docker_name', '')  # 传递自定义容器名称
         }

@@ -96,6 +96,23 @@ class BevEncoder(nn.Module):
       # lateral
       self.c5_conv = nn.Conv2d(self.num_features, channel, (1, 1))
 
+    # Camera Positional Encoding: Add learnable positional embeddings for each camera
+    self.use_camera_pos_encoding = getattr(config, 'use_camera_pos_encoding', False)
+    if self.use_camera_pos_encoding and config.camera_360_count > 1:
+      camera_pos_init_std = getattr(config, 'camera_pos_encoding_init_std', 0.02)
+      
+      # Create learnable positional embeddings for each camera (3-channel RGB)
+      self.camera_pos_embeds = nn.ParameterList([
+          nn.Parameter(torch.zeros(1, 3, config.cropped_height, config.cropped_width))
+          for _ in range(config.camera_360_count)
+      ])
+      
+      # Initialize with small random values
+      for embed in self.camera_pos_embeds:
+        nn.init.trunc_normal_(embed, std=camera_pos_init_std)
+      
+      print(f"✅ [BEVEncoder] Camera Positional Encoding enabled for {config.camera_360_count} cameras")
+
     # Compute grid for geometric camera projection. We only need to do this once as the location of the camera
     # doesn't change.
     grid, valid_voxels = t_u.create_projection_grid(self.config)
@@ -147,13 +164,21 @@ class BevEncoder(nn.Module):
     """
         Image + LiDAR feature fusion in BEV
     """
+    # Add camera positional encoding before processing
+    if self.use_camera_pos_encoding:
+      image_with_pos = []
+      for cam_idx, img in enumerate(image_list):
+        img_with_pos = img + self.camera_pos_embeds[cam_idx].expand(img.shape[0], -1, -1, -1)
+        image_with_pos.append(img_with_pos)
+      image_list = image_with_pos
+    
     # Process each camera view through the image encoder to get features for auxiliary tasks
     image_feature_grids = []
     for image in image_list:
-      if self.config.normalize_imagenet:
-        image_features = t_u.normalize_imagenet(image)
-      else:
-        image_features = image
+    if self.config.normalize_imagenet:
+      image_features = t_u.normalize_imagenet(image)
+    else:
+      image_features = image
       image_feature_grids.append(image_features)
 
     batch_size = lidar.shape[0]
@@ -166,22 +191,22 @@ class BevEncoder(nn.Module):
     # Process each camera view through the image encoder
     processed_image_features = []
     for image_features in image_feature_grids:
-      image_layers = iter(self.image_encoder.items())
+    image_layers = iter(self.image_encoder.items())
 
-      # Stem layer.
-      # In some architectures the stem is not a return layer, so we need to skip it.
-      if len(self.image_encoder.return_layers) > 4:
-        image_features = self.forward_layer_block(image_layers, self.image_encoder.return_layers, image_features)
+    # Stem layer.
+    # In some architectures the stem is not a return layer, so we need to skip it.
+    if len(self.image_encoder.return_layers) > 4:
+      image_features = self.forward_layer_block(image_layers, self.image_encoder.return_layers, image_features)
 
-      # Design taken from SimpleBEV. We don't use the last layer of the reg net and have a skip connection between the
-      # second and third block when upsampling.
-      for _ in range(2):
-        image_features = self.forward_layer_block(image_layers, self.image_encoder.return_layers, image_features)
+    # Design taken from SimpleBEV. We don't use the last layer of the reg net and have a skip connection between the
+    # second and third block when upsampling.
+    for _ in range(2):
+      image_features = self.forward_layer_block(image_layers, self.image_encoder.return_layers, image_features)
 
-      image_features_2 = self.forward_layer_block(image_layers, self.image_encoder.return_layers, image_features)
+    image_features_2 = self.forward_layer_block(image_layers, self.image_encoder.return_layers, image_features)
 
-      image_features = self.upsampling_layer(image_features_2, image_features)
-      image_features = self.depth_layer(image_features)
+    image_features = self.upsampling_layer(image_features_2, image_features)
+    image_features = self.depth_layer(image_features)
 
       processed_image_features.append(image_features.unsqueeze(2))  # We add a pseudo dimension for the sample grid function
 

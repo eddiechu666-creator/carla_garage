@@ -4,8 +4,34 @@ Functions for detecting red lights are adapted from scenario runners
 atomic_criteria.py
 """
 import math
-import carla
 import numpy as np
+
+# CARLA-dependent utilities are only strictly required during online evaluation.
+# For offline training we might not have a working CARLA installation (or the egg
+# may be built for another Python version), so we fall back to a lightweight stub
+# to avoid import errors or crashes.
+try:
+  import carla  # type: ignore
+except ImportError:
+  from types import SimpleNamespace
+
+  class _Vector3D:
+    def __init__(self, x=0.0, y=0.0, z=0.0):
+      self.x = x
+      self.y = y
+      self.z = z
+
+  class _Transform:
+    def __init__(self, location=None, rotation=None):
+      self.location = location or _Vector3D()
+      self.rotation = rotation or SimpleNamespace(yaw=0.0)
+
+  class _CarlaStub:
+    Vector3D = _Vector3D
+    Transform = _Transform
+
+  carla = _CarlaStub()  # type: ignore
+
 import torch
 import torch.nn.functional as F
 from torch import nn

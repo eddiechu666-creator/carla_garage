@@ -429,7 +429,7 @@ class LidarCenterNet(nn.Module):
            (pred_semantic_front, pred_semantic_left, pred_semantic_right, pred_semantic_back), \
            pred_bev_semantic, \
            (pred_depth_front, pred_depth_left, pred_depth_right, pred_depth_back), \
-           pred_bounding_box, attention_weights, pred_wp_1, selected_path
+      pred_bounding_box, attention_weights, pred_wp_1, selected_path
 
   def compute_loss(self, pred_wp, pred_target_speed, pred_checkpoint, pred_semantic_tuple, pred_bev_semantic, pred_depth_tuple,
                    pred_bounding_box, pred_wp_1, selected_path, waypoint_label, target_speed_label, checkpoint_label,

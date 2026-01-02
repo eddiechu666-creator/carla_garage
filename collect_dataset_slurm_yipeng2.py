@@ -61,9 +61,10 @@ def release_port(port):
             used_ports.remove(port)
             print(f"释放端口: {port}")
 
-def make_docker_command(data_save_root, code_dir, route_file_number, agent_name, agent_config, route_file, checkpoint_endpoint, save_path, port, carla_root, town, repetition):
+def make_docker_command(data_save_root, code_dir, route_file_number, agent_name, agent_config, route_file, checkpoint_endpoint, save_path, port, carla_root, town, repetition, gpu_id):
     """
     修复命令行参数格式问题
+    gpu_id: 指定使用的GPU编号
     """
     jobfile = f"{data_save_root}/start_files/{route_file_number}_Rep{repetition}.sh"
     Path(jobfile).parent.mkdir(parents=True, exist_ok=True)
@@ -90,7 +91,8 @@ def make_docker_command(data_save_root, code_dir, route_file_number, agent_name,
         'CHECKPOINT_ENDPOINT': checkpoint_endpoint,
         'TEAM_CONFIG': '/data/zyp/carla_garage/agent_config',
         'RESUME': '1',
-        'CARLA_PORT': str(port)
+        'CARLA_PORT': str(port),
+        'GPU_ID': str(gpu_id)  # 添加GPU编号环境变量
     }
     
     env_string = '\n'.join([f'export {k}="{v}"' for k, v in env_vars.items()])
@@ -134,6 +136,7 @@ python leaderboard_evaluator_yipeng.py \\
     --docker="carlayipeng:0.9.15" \\
     --docker-name="$CONTAINER_NAME" \\
     --port={port} \\
+    --gpu={gpu_id} \\
     --resume=1
 
 EXIT_CODE=$?
@@ -198,13 +201,13 @@ def stop_docker_container(container_name):
         return False
 
 
-def find_result_file(routefile_number, repetition, scenario_type):
+def find_result_file(routefile_number, repetition, scenario_type, town="Town13"):
     """查找结果文件 - 严格按照指定路径格式"""
     base_path = "/data/zyp/carla_garage/dataset"
     
-    # 精确匹配路径：/data/zyp/carla_garage/dataset/Routes_Accident_Repetition0/Town12_Rep0_645_0_route0_11_19_15_43_59/results.json.gz
-    # 构建精确的父目录路径
-    parent_dir_pattern = f"Routes_{scenario_type}_Repetition{repetition}/Town12_Rep{repetition}_{routefile_number}_route*_*_*_*_*_*"
+    # 精确匹配路径：/data/zyp/carla_garage/dataset/Routes_Accident_Repetition0/Town13_Rep0_1700_0_route0_12_25_14_51_35/results.json.gz
+    # 构建精确的父目录路径 - routefile_number 是完整的 "1700_0"，后面直接跟 _route
+    parent_dir_pattern = f"Routes_{scenario_type}_Repetition{repetition}/{town}_Rep{repetition}_{routefile_number}_route*_*_*_*_*_*"
     parent_dirs = glob.glob(os.path.join(base_path, parent_dir_pattern))
     
     if parent_dirs:
@@ -239,12 +242,12 @@ def get_all_docker_containers(container_name_pattern):
         print(f"获取Docker容器列表错误: {e}")
         return []
         
-def check_job_status_by_container(routefile_number, repetition, scenario_type):
+def check_job_status_by_container(routefile_number, repetition, scenario_type, town="Town13"):
     """通过Docker容器和结果文件检查任务状态"""
     container_name_pattern = f"carla_data_gen_{routefile_number}_Rep{repetition}"
     
     # 1. 首先检查结果文件（最可靠的完成标志）
-    result_file_path = find_result_file(routefile_number, repetition, scenario_type)
+    result_file_path = find_result_file(routefile_number, repetition, scenario_type, town)
     if result_file_path and os.path.exists(result_file_path):
         try:
             file_size = os.path.getsize(result_file_path)
@@ -397,12 +400,16 @@ if __name__ == "__main__":
     work_dir = "/data/zyp/carla_garage"
     carla_root = "/data/zyp/carla_garage/carla"
     
+    # GPU配置：使用1、2、3号GPU（避开0号）
+    available_gpus = [1, 2, 3]  # 可用GPU列表
+    gpu_assignment = {}  # 记录每个任务使用的GPU: job_id -> gpu_id
+    
     date = datetime.today().strftime("%Y_%m_%d")
     dataset_name = "garage_v2_" + date
-    data_save_directory = os.path.join(work_dir, "results/data/" + dataset_name)
+    data_save_directory = os.path.join(work_dir, "results_Town13/data/" + dataset_name)
     log_root = f"{data_save_directory}/docker_logs"
 
-    route_folder = os.path.join(work_dir, "data/50x38_Town12")
+    route_folder = os.path.join(work_dir, "data/50x36_Town13")
     
     print(f"搜索路由文件的目录: {route_folder}")
     
@@ -439,13 +446,13 @@ if __name__ == "__main__":
     for repetition in range(repetition_start, repetitions):
         for route in routes:
             town_match = re.search('Town(\\d+)', route)
-            town = town_match.group(0) if town_match else "Town12"
+            town = town_match.group(0) if town_match else "Town13"  # 默认Town13
             
             scenario_type = os.path.basename(os.path.dirname(route))
             routefile_number = os.path.basename(route).split(".")[0]
             
             save_path = f"/data/zyp/carla_garage/dataset/Routes_{scenario_type}_Repetition{repetition}"
-            checkpoint_endpoint = os.path.join(work_dir, f"results/{scenario_type}/{routefile_number}_dataset_generation_result.json")
+            checkpoint_endpoint = os.path.join(work_dir, f"results_Town13/{scenario_type}/{routefile_number}_dataset_generation_result.json")
             
             Path(save_path).mkdir(parents=True, exist_ok=True)
             Path(os.path.dirname(checkpoint_endpoint)).mkdir(parents=True, exist_ok=True)
@@ -458,7 +465,7 @@ if __name__ == "__main__":
     job_index = 0
     max_retries = 3
     iteration_count = 0
-    max_iterations = 20000  # 防止无限循环
+    max_iterations = 50000  # 防止无限循环
     
     # 修复循环条件
     while job_index < len(all_jobs) or running_jobs:
@@ -492,6 +499,7 @@ if __name__ == "__main__":
                         repetition = job_info[5]
                         scenario_type = job_info[6]
                         assigned_port = job_info[7] if len(job_info) > 7 else None
+                        assigned_gpu = job_info[8] if len(job_info) > 8 else None
                     else:
                         print(f"任务 {job_id} 信息不完整: {job_info}")
                         continue
@@ -514,6 +522,10 @@ if __name__ == "__main__":
                     if assigned_port:
                         release_port(assigned_port)
                         print(f"释放端口: {assigned_port}")
+                    
+                    if job_id in gpu_assignment:
+                        released_gpu = gpu_assignment.pop(job_id)
+                        print(f"释放GPU: {released_gpu}")
                         
                 elif job_status == "failed":
                     print(f"任务 {job_id} 失败")
@@ -526,6 +538,10 @@ if __name__ == "__main__":
                     if assigned_port:
                         release_port(assigned_port)
                         print(f"释放端口: {assigned_port}")
+                    
+                    if job_id in gpu_assignment:
+                        released_gpu = gpu_assignment.pop(job_id)
+                        print(f"释放GPU: {released_gpu}")
                         
                 elif job_status == "running":
                     elapsed_time = time.time() - start_time
@@ -549,6 +565,10 @@ if __name__ == "__main__":
                         if assigned_port:
                             release_port(assigned_port)
                             print(f"释放端口: {assigned_port}")
+                        
+                        if job_id in gpu_assignment:
+                            released_gpu = gpu_assignment.pop(job_id)
+                            print(f"释放GPU: {released_gpu}")
                     else:
                         print(f"任务 {job_id} 运行中 ({elapsed_time:.0f}s)")
                 
@@ -564,6 +584,10 @@ if __name__ == "__main__":
                         if assigned_port:
                             release_port(assigned_port)
                             print(f"释放端口: {assigned_port}")
+                        
+                        if job_id in gpu_assignment:
+                            released_gpu = gpu_assignment.pop(job_id)
+                            print(f"释放GPU: {released_gpu}")
                     else:
                         print(f"任务 {job_id} 状态未知但进程运行中")
 
@@ -609,23 +633,29 @@ if __name__ == "__main__":
             # 清理可能存在的旧容器
             cleanup_docker_containers(routefile_number, repetition, only_my_containers=True)
             
-            # 创建任务文件（传入端口）
+            # 分配GPU（轮询方式）
+            gpu_id = available_gpus[len(running_jobs) % len(available_gpus)]
+            print(f"为任务 {job_id} 分配GPU: {gpu_id}")
+            
+            # 创建任务文件（传入端口和GPU）
             bash_file = make_docker_command(
                 data_save_directory, work_dir, routefile_number, agent_name, 
                 agent_config, route, checkpoint_endpoint, save_path, 
-                assigned_port, carla_root, town, repetition  # 传入分配的端口
+                assigned_port, carla_root, town, repetition, gpu_id  # 传入分配的端口和GPU
             )
             
             # 运行任务
             pid = run_single_job(bash_file, routefile_number, log_root)
             
             if pid:
-                running_jobs[job_id] = (pid, time.time(), bash_file, checkpoint_endpoint, routefile_number, repetition, scenario_type, assigned_port)
-                print(f"任务 {job_id} 启动成功，PID: {pid}, 端口: {assigned_port}")
+                running_jobs[job_id] = (pid, time.time(), bash_file, checkpoint_endpoint, routefile_number, repetition, scenario_type, assigned_port, gpu_id)
+                gpu_assignment[job_id] = gpu_id
+                print(f"任务 {job_id} 启动成功，PID: {pid}, 端口: {assigned_port}, GPU: {gpu_id}")
                 new_jobs_started += 1
             else:
                 print(f"任务 {job_id} 启动失败")
                 release_port(assigned_port)  # 释放端口
+                # GPU会在下次循环时重新分配，无需记录
                 if job_id not in failed_jobs:
                     failed_jobs[job_id] = (1, "start_failed")
                 else:

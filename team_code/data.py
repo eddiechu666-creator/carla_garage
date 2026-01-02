@@ -736,6 +736,7 @@ class CARLA_Data(Dataset):  # pylint: disable=locally-disabled, invalid-name
       loaded_images_left.append(images_left_i)
       loaded_images_right.append(images_right_i)
       loaded_images_back.append(images_back_i)
+
       loaded_images_augmented_front.append(images_augmented_front_i)
       loaded_images_augmented_left.append(images_augmented_left_i)
       loaded_images_augmented_right.append(images_augmented_right_i)
@@ -859,6 +860,12 @@ class CARLA_Data(Dataset):  # pylint: disable=locally-disabled, invalid-name
           depth_right_i = loaded_depth_right[self.config.seq_len - 1].astype(np.float32) / 255.0  # pylint: disable=locally-disabled, unsubscriptable-object
           depth_back_i = loaded_depth_back[self.config.seq_len - 1].astype(np.float32) / 255.0  # pylint: disable=locally-disabled, unsubscriptable-object
 
+          if self.config.use_multi_camera_concat:
+            # Concatenate depth maps for multi-camera setup
+            depth_label = np.concatenate([depth_front_i, depth_left_i, depth_right_i, depth_back_i], axis=0)
+          else:
+            depth_label = depth_front_i
+
       # The indexing is an elegant way to down-sample the semantic images without interpolation or changing the dtype
       if self.config.use_semantic:
         data['semantic_front'] = semantics_front_i[::self.config.perspective_downsample_factor, ::self.config.perspective_downsample_factor]
@@ -884,7 +891,7 @@ class CARLA_Data(Dataset):  # pylint: disable=locally-disabled, invalid-name
         data['depth_back'] = cv2.resize(depth_back_i,
                                         dsize=(depth_back_i.shape[1] // self.config.perspective_downsample_factor,
                                                depth_back_i.shape[0] // self.config.perspective_downsample_factor),
-                                        interpolation=cv2.INTER_LINEAR)
+                                   interpolation=cv2.INTER_LINEAR)
       # The transpose change the image into pytorch (C,H,W) format
       data['rgb_front'] = np.transpose(processed_image_front, (2, 0, 1))
       data['rgb_left'] = np.transpose(processed_image_left, (2, 0, 1))

@@ -107,12 +107,15 @@ class ServerManagerDocker(ServerManager):
             self.stop()
             raise RuntimeError(f'Cannot start docker {self._docker_name}: {e}')
 
-    def _wait_for_container_ready(self, port, max_wait_time=60):
-        """等待容器完全启动"""
-        print(f"等待CARLA服务器在端口 {port} 启动...")
+    def _wait_for_container_ready(self, port, max_wait_time=180):
+        """等待容器完全启动 - Town13需要更长时间"""
+        print(f"等待CARLA服务器在端口 {port} 启动（Town13可能需要2-3分钟）...")
         
         start_time = time.time()
+        container_up = False
         while time.time() - start_time < max_wait_time:
+            elapsed = int(time.time() - start_time)
+            
             # 检查容器状态
             try:
                 result = subprocess.run(
@@ -120,23 +123,57 @@ class ServerManagerDocker(ServerManager):
                     capture_output=True, text=True, timeout=10
                 )
                 if 'Up' in result.stdout:
+                    container_up = True
                     # 检查端口是否可连接
                     if self._check_port_connectivity(port):
-                        print(f"CARLA服务器在端口 {port} 已就绪")
+                        print(f"✅ CARLA服务器在端口 {port} 已就绪（耗时 {elapsed}秒）")
                         return True
                     else:
-                        print(f"容器已启动但端口 {port} 尚未就绪...")
+                        print(f"⏳ 容器已启动，等待端口就绪... ({elapsed}s/{max_wait_time}s)")
                 else:
-                    print(f"容器状态: {result.stdout.strip()}")
+                    # 容器可能还在启动或已退出
+                    print(f"⏳ 等待容器启动... ({elapsed}s/{max_wait_time}s)")
+                    # 检查容器是否异常退出
+                    exit_check = subprocess.run(
+                        ['docker', 'ps', '-a', '--filter', f'name={self._custom_container_name}', '--format', '{{.Status}}'],
+                        capture_output=True, text=True, timeout=10
+                    )
+                    if 'Exited' in exit_check.stdout:
+                        # 获取容器日志
+                        logs = subprocess.run(
+                            ['docker', 'logs', '--tail', '50', self._custom_container_name],
+                            capture_output=True, text=True, timeout=10
+                        )
+                        raise RuntimeError(f"❌ Docker容器异常退出！\n容器日志:\n{logs.stdout}\n{logs.stderr}")
+            except subprocess.TimeoutExpired:
+                print(f"⚠️  Docker命令超时 ({elapsed}s)")
+            except RuntimeError:
+                raise  # 重新抛出RuntimeError
             except Exception as e:
-                print(f"检查容器状态时出错: {e}")
+                print(f"⚠️  检查容器状态时出错: {e}")
             
             time.sleep(5)
         
-        raise RuntimeError(f"CARLA容器在端口 {port} 启动超时")
+        # 超时后提供详细的错误信息
+        if container_up:
+            error_msg = f"❌ CARLA容器启动超时：容器已启动但端口 {port} 在 {max_wait_time}秒内未就绪（Town13加载过慢或端口被占用）"
+        else:
+            error_msg = f"❌ CARLA容器启动超时：容器在 {max_wait_time}秒内未进入运行状态"
+        
+        # 尝试获取容器日志帮助调试
+        try:
+            logs = subprocess.run(
+                ['docker', 'logs', '--tail', '50', self._custom_container_name],
+                capture_output=True, text=True, timeout=10
+            )
+            error_msg += f"\n\n容器日志（最后50行）:\n{logs.stdout}\n{logs.stderr}"
+        except:
+            pass
+        
+        raise RuntimeError(error_msg)
 
-    def _check_port_connectivity(self, port, timeout=10):
-        """检查端口连接性"""
+    def _check_port_connectivity(self, port, timeout=3):
+        """检查端口连接性（减少超时避免阻塞）"""
         import socket
         try:
             with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:

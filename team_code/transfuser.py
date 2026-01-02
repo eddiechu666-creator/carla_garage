@@ -22,7 +22,28 @@ class TransfuserBackbone(nn.Module):
     super().__init__()
     self.config = config
 
-    self.image_encoder = timm.create_model(config.image_architecture, pretrained=True, features_only=True)
+    # Adjust input channels for multi-camera concatenation
+    in_channels = 3  # Default RGB
+    use_multi_camera_concat = hasattr(config, 'use_multi_camera_concat') and config.use_multi_camera_concat
+    if use_multi_camera_concat:
+      in_channels = 12  # 4 cameras × 3 RGB channels
+
+    # When using multi-camera concat with 12 channels, we need special handling for pretrained weights
+    # Note: timm will automatically modify the first layer, but pretrained weights won't work directly
+    # We create without pretrained first, then manually initialize from pretrained 3-channel model
+    if use_multi_camera_concat:
+      # Create 12-channel model without pretrained (since input channels changed)
+      self.image_encoder = timm.create_model(config.image_architecture, pretrained=False, features_only=True, in_chans=in_channels)
+      # Get pretrained 3-channel model to extract weights
+      pretrained_model = timm.create_model(config.image_architecture, pretrained=True, features_only=True, in_chans=3)
+      # Intelligently initialize first layer and copy remaining layers
+      self._init_first_layer_from_pretrained(pretrained_model, self.image_encoder)
+      self._copy_remaining_layers(pretrained_model, self.image_encoder)
+      # Clean up pretrained model
+      del pretrained_model
+    else:
+      # Standard 3-channel input, can use pretrained weights directly
+      self.image_encoder = timm.create_model(config.image_architecture, pretrained=True, features_only=True, in_chans=in_channels)
 
     self.lidar_video = False
     if config.lidar_architecture in ('video_resnet18', 'video_swin_tiny'):
@@ -98,6 +119,36 @@ class TransfuserBackbone(nn.Module):
     self.perspective_upsample_factor = self.image_encoder.feature_info.info[
         start_index + 3]['reduction'] // self.config.perspective_downsample_factor
 
+    # Camera Positional Encoding: Add learnable positional embeddings for each camera
+    # This helps the model distinguish which camera (front/left/right/rear) each feature comes from
+    self.use_camera_pos_encoding = getattr(config, 'use_camera_pos_encoding', False)
+    if self.use_camera_pos_encoding and config.camera_360_count > 1:
+      # Create learnable positional embeddings for each camera
+      # Shape: (num_cameras, channels, height, width)
+      # Will be broadcast and added to input images before backbone processing
+      camera_pos_init_std = getattr(config, 'camera_pos_encoding_init_std', 0.02)
+      
+      # For multi-camera concat mode, positional encoding is added before concatenation
+      if use_multi_camera_concat:
+        # Each camera gets 3-channel positional encoding (will be added before concat)
+        self.camera_pos_embeds = nn.ParameterList([
+            nn.Parameter(torch.zeros(1, 3, config.cropped_height, config.cropped_width))
+            for _ in range(config.camera_360_count)
+        ])
+      else:
+        # For separate processing mode, also use 3-channel positional encoding
+        self.camera_pos_embeds = nn.ParameterList([
+            nn.Parameter(torch.zeros(1, 3, config.cropped_height, config.cropped_width))
+            for _ in range(config.camera_360_count)
+        ])
+      
+      # Initialize with small random values
+      for embed in self.camera_pos_embeds:
+        nn.init.trunc_normal_(embed, std=camera_pos_init_std)
+      
+      print(f"✅ Camera Positional Encoding enabled for {config.camera_360_count} cameras "
+            f"with shape (1, 3, {config.cropped_height}, {config.cropped_width})")
+
     if self.config.transformer_decoder_join:
       self.num_features = self.lidar_encoder.feature_info.info[start_index + 3]['num_chs']
     else:
@@ -128,6 +179,109 @@ class TransfuserBackbone(nn.Module):
       # lateral
       self.c5_conv = nn.Conv2d(self.lidar_encoder.feature_info.info[start_index + 3]['num_chs'], channel, (1, 1))
 
+  def _init_first_layer_from_pretrained(self, pretrained_model, target_model):
+    """
+    Initialize the first layer of target_model from pretrained_model when input channels change.
+    Strategy: Copy the 3-channel pretrained weights 4 times (for 4 cameras) and normalize by 4.
+    
+    This ensures that the output magnitude remains similar to the pretrained model,
+    while allowing the model to learn to fuse information from 4 cameras.
+    
+    Note: First layer might be named differently in different architectures:
+    - ResNet: conv1 (or stem.0)
+    - EfficientNet: conv_stem
+    - Vision Transformer: patch_embed.proj
+    """
+    # Find the first convolutional layer in both models by searching for layers with matching patterns
+    first_layer_pretrained = None
+    first_layer_target = None
+    first_layer_path = None
+    
+    # Search for first Conv2d/Conv3d with 3 input channels in pretrained model
+    for name, module in pretrained_model.named_modules():
+      if isinstance(module, (nn.Conv2d, nn.Conv3d)) and module.in_channels == 3:
+        first_layer_pretrained = module
+        first_layer_path = name
+        break
+    
+    if first_layer_pretrained is None:
+      print("Warning: Could not find first layer (3 input channels) in pretrained model, using default initialization")
+      return
+    
+    # Find corresponding layer in target model (same path, but with 12 input channels)
+    # First try to find by path name
+    try:
+      target_module = target_model
+      for attr in first_layer_path.split('.'):
+        target_module = getattr(target_module, attr)
+      if isinstance(target_module, (nn.Conv2d, nn.Conv3d)) and target_module.in_channels == 12:
+        first_layer_target = target_module
+    except AttributeError:
+      pass
+    
+    # If not found by path, search for first Conv with 12 input channels
+    if first_layer_target is None:
+      for name, module in target_model.named_modules():
+        if isinstance(module, (nn.Conv2d, nn.Conv3d)) and module.in_channels == 12:
+          first_layer_target = module
+          break
+    
+    if first_layer_target is None:
+      print("Warning: Could not find first layer (12 input channels) in target model, using default initialization")
+      return
+    
+    # Verify dimensions match (except input channels)
+    if (first_layer_target.out_channels != first_layer_pretrained.out_channels or
+        first_layer_target.kernel_size != first_layer_pretrained.kernel_size or
+        first_layer_target.stride != first_layer_pretrained.stride or
+        first_layer_target.padding != first_layer_pretrained.padding):
+      print("Warning: First layer dimensions don't match (except input channels), using default initialization")
+      return
+    
+    # Initialize: Copy pretrained weights 4 times and normalize by 4
+    # This keeps the output magnitude similar to the original pretrained model
+    with torch.no_grad():
+      if isinstance(first_layer_target, nn.Conv2d) and isinstance(first_layer_pretrained, nn.Conv2d):
+        # Shape: (out_channels, in_channels, kernel_h, kernel_w)
+        # Copy 3-channel weights 4 times to get 12 channels
+        pretrained_weight = first_layer_pretrained.weight.data  # (out_channels, 3, H, W)
+        new_weight = pretrained_weight.repeat(1, 4, 1, 1)  # (out_channels, 12, H, W)
+        # Normalize by 4 to maintain similar output magnitude
+        new_weight = new_weight / 4.0
+        first_layer_target.weight.data = new_weight
+        
+        # Copy bias if exists
+        if first_layer_target.bias is not None and first_layer_pretrained.bias is not None:
+          first_layer_target.bias.data = first_layer_pretrained.bias.data.clone()
+      elif isinstance(first_layer_target, nn.Conv3d) and isinstance(first_layer_pretrained, nn.Conv3d):
+        # Similar for 3D conv
+        pretrained_weight = first_layer_pretrained.weight.data  # (out_channels, 3, D, H, W)
+        new_weight = pretrained_weight.repeat(1, 4, 1, 1, 1)  # (out_channels, 12, D, H, W)
+        new_weight = new_weight / 4.0
+        first_layer_target.weight.data = new_weight
+        if first_layer_target.bias is not None and first_layer_pretrained.bias is not None:
+          first_layer_target.bias.data = first_layer_pretrained.bias.data.clone()
+
+  def _copy_remaining_layers(self, pretrained_model, target_model):
+    """
+    Copy weights from pretrained_model to target_model for all layers except the first layer.
+    """
+    pretrained_dict = pretrained_model.state_dict()
+    target_dict = target_model.state_dict()
+    
+    # Filter out first layer weights
+    filtered_dict = {}
+    for k, v in pretrained_dict.items():
+      # Skip first layer (usually conv1, conv_stem, etc.)
+      if any(name in k for name in ['conv1', 'conv_stem', 'stem.0', 'patch_embed.proj']):
+        continue
+      if k in target_dict and target_dict[k].shape == v.shape:
+        filtered_dict[k] = v
+    
+    # Update target model
+    target_dict.update(filtered_dict)
+    target_model.load_state_dict(target_dict, strict=False)
+
   def top_down(self, x):
 
     p5 = self.relu(self.c5_conv(x))
@@ -143,6 +297,17 @@ class TransfuserBackbone(nn.Module):
             image_list (list): list of input images
             lidar_list (list): list of input LiDAR BEV
         '''
+    # Add camera positional encoding before processing
+    # This helps the model distinguish which camera each feature comes from
+    if self.use_camera_pos_encoding:
+      image_with_pos = []
+      for cam_idx, img in enumerate(image):
+        # Add learnable positional encoding for this camera
+        # The positional encoding is broadcast to match batch size
+        img_with_pos = img + self.camera_pos_embeds[cam_idx].expand(img.shape[0], -1, -1, -1)
+        image_with_pos.append(img_with_pos)
+      image = image_with_pos
+    
     # Process each camera view separately
     if self.config.normalize_imagenet:
       image_features_list = [t_u.normalize_imagenet(img) for img in image]
@@ -156,36 +321,42 @@ class TransfuserBackbone(nn.Module):
     else:
       lidar_features = lidar
 
-    # Process each camera view through the image encoder to get features for auxiliary tasks
-    image_feature_grids = []
-    for img_features in image_features_list:
-      # Create fresh iterators for each camera view
-      image_layers = iter(self.image_encoder.items())
+    # Create separate iterators for each camera view
+    image_layers_list = [iter(self.image_encoder.items()) for _ in image_features_list]
 
-      # Stem layer.
-      # In some architectures the stem is not a return layer, so we need to skip it.
-      if len(self.image_encoder.return_layers) > 4:
-        img_features = self.forward_layer_block(image_layers, self.image_encoder.return_layers, img_features)
+    # Process stem layer for each camera view (if present)
+    if len(self.image_encoder.return_layers) > 4:
+      new_image_features = []
+      for layers, img_feat in zip(image_layers_list, image_features_list):
+        img_feat = self.forward_layer_block(layers, self.image_encoder.return_layers, img_feat)
+        new_image_features.append(img_feat)
+      image_features_list = new_image_features
 
-      # Loop through all 4 blocks of the network for each camera view
-      for i in range(4):
-        img_features = self.forward_layer_block(image_layers, self.image_encoder.return_layers, img_features)
-
-      image_feature_grids.append(img_features)
-
-    # Average features from all camera views for fusion with LiDAR
-    image_features = torch.mean(torch.stack(image_feature_grids), dim=0)
-
-    # Process LiDAR features
+    # Process LiDAR stem layer
     lidar_layers = iter(self.lidar_encoder.items())
     if len(self.lidar_encoder.return_layers) > 4:
       lidar_features = self.forward_layer_block(lidar_layers, self.lidar_encoder.return_layers, lidar_features)
 
-    # Loop through the 4 blocks of the network for LiDAR.
+    # Loop through the 4 blocks of the network, processing all cameras at each layer
     for i in range(4):
+      # Process this layer for each camera view
+      new_image_features = []
+      for layers, img_feat in zip(image_layers_list, image_features_list):
+        img_feat = self.forward_layer_block(layers, self.image_encoder.return_layers, img_feat)
+        new_image_features.append(img_feat)
+      image_features_list = new_image_features
+      
+      # Average features from all camera views at this layer for fusion
+      image_features = torch.mean(torch.stack(image_features_list), dim=0)
+      
+      # Process LiDAR at this layer
       lidar_features = self.forward_layer_block(lidar_layers, self.lidar_encoder.return_layers, lidar_features)
 
+      # Fuse averaged image and lidar features at this layer
       image_features, lidar_features = self.fuse_features(image_features, lidar_features, i)
+    
+    # Keep individual camera features for auxiliary tasks (from the last layer)
+    image_feature_grids = image_features_list
 
     if self.config.detect_boxes or self.config.use_bev_semantic:
       # Average together any remaining temporal channels

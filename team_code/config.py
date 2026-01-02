@@ -3,8 +3,28 @@ Config class that contains all the hyperparameters needed to build any model.
 """
 
 import os
-import carla
 import numpy as np
+
+# Try to import CARLA. During offline training we don't strictly need a full CARLA
+# installation; these colors are only used for visualization and logging.
+# To avoid crashes or import errors when CARLA is missing or the egg is built for
+# a different Python version, fall back to a lightweight stub.
+try:
+  import carla  # type: ignore
+except ImportError:
+  class _Color:
+    """Minimal stand-in for carla.Color used only to store RGBA values."""
+
+    def __init__(self, r=0, g=0, b=0, a=0):
+      self.r = r
+      self.g = g
+      self.b = b
+      self.a = a
+
+  class _CarlaStub:
+    Color = _Color
+
+  carla = _CarlaStub()  # type: ignore
 
 
 class GlobalConfig:
@@ -364,6 +384,12 @@ class GlobalConfig:
     self.camera_360_directions = [0, 90, 180, 270]  # Camera directions in degrees (front, right, rear, left)
     self.camera_360_count = 4  # Number of cameras in 360 setup
     self.camera_360_suffixes = ["front", "right", "rear", "left"]  # Suffixes for camera naming
+    # Whether to use multi-camera concatenation (12 channels) instead of separate processing
+    self.use_multi_camera_concat = False  # If True, concatenate 4 cameras to 12-channel input for backbone
+    # Whether to use learnable positional encoding for each camera to distinguish their spatial positions
+    # This helps the model understand which camera each feature comes from (front/left/right/rear)
+    self.use_camera_pos_encoding = True  # Highly recommended for multi-camera setups
+    self.camera_pos_encoding_init_std = 0.02  # Standard deviation for positional encoding initialization
 
     # Crop the image during training to the values below. also affects the transformer tokens self.img_vert_anchors
     self.crop_image = True

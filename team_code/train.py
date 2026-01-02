@@ -24,7 +24,14 @@ from torch import optim
 from torch.utils.data import DataLoader
 from torch.utils.tensorboard import SummaryWriter
 from torch.distributed.elastic.multiprocessing.errors import record
+# Conditional import of ZeroRedundancyOptimizer to avoid SIGSEGV in single-process mode
+try:
 from torch.distributed.optim import ZeroRedundancyOptimizer
+  ZERO_REDUNDANCY_AVAILABLE = True
+except Exception as e:
+  print(f"Warning: ZeroRedundancyOptimizer import failed: {e}")
+  ZeroRedundancyOptimizer = None
+  ZERO_REDUNDANCY_AVAILABLE = False
 import torch.multiprocessing as mp
 from diskcache import Cache
 import torchmetrics
@@ -202,6 +209,18 @@ def main():
                       type=int,
                       default=int(config.use_depth),
                       help='Whether to use depth prediction as auxiliary loss for training.')
+  parser.add_argument('--use_multi_camera_concat',
+                      type=int,
+                      default=int(config.use_multi_camera_concat),
+                      help='Whether to concatenate 4 camera images into 12-channel input for backbone. '
+                      'If True, 4 cameras (front, left, right, rear) are concatenated to form 12-channel image. '
+                      'If False, cameras are processed separately and features are averaged.')
+  parser.add_argument('--use_camera_pos_encoding',
+                      type=int,
+                      default=int(config.use_camera_pos_encoding),
+                      help='Whether to use learnable positional encoding for each camera. '
+                      'This helps model distinguish spatial positions of different cameras (front/left/right/rear). '
+                      'Highly recommended for multi-camera setups.')
   parser.add_argument('--detect_boxes',
                       type=int,
                       default=int(config.detect_boxes),
@@ -359,6 +378,12 @@ def main():
                       default='dataset_cache',
                       help='Name of the temporary folder for dataet caching. Important to use this when running '
                       'multiple trainings with different input data')
+  parser.add_argument('--dist_backend',
+                      type=str,
+                      default='gloo',
+                      help='Distributed backend to use for torch.distributed. '
+                      'Use "gloo" for simple single-node setups or when NCCL is problematic, '
+                      'and \"nccl\" for multi-GPU training on properly configured systems.')
   parser.add_argument('--cosine_t0',
                       type=int,
                       default=int(config.cosine_t0),
@@ -392,6 +417,10 @@ def main():
   else:
     shared_dict = None
 
+  # Decide whether to run in distributed mode (torchrun) or single-process mode (plain python)
+  use_distributed = 'RANK' in os.environ and 'WORLD_SIZE' in os.environ
+
+  if use_distributed:
   # Use torchrun for starting because it has proper error handling. Local rank will be set automatically
   rank = int(os.environ['RANK'])  # Rank across all processes
   if args.local_rank == -999:  # For backwards compatibility
@@ -403,7 +432,11 @@ def main():
 
   device = torch.device(f'cuda:{local_rank}')
 
-  torch.distributed.init_process_group(backend='nccl',
+    # Initialize the distributed process group. We default to the 'gloo' backend because it is
+    # more robust on single-node / single-GPU setups and does not require a working NCCL
+    # installation. For multi-GPU training on a properly configured system you can set
+    # --dist_backend nccl.
+    torch.distributed.init_process_group(backend=args.dist_backend,
                                        init_method='env://',
                                        world_size=world_size,
                                        rank=rank,
@@ -411,10 +444,19 @@ def main():
 
   ngpus_per_node = torch.cuda.device_count()
   ncpus_per_node = args.cpu_cores
-  num_workers = int(ncpus_per_node / ngpus_per_node)
+    num_workers = int(ncpus_per_node / max(1, ngpus_per_node))
   print('Rank:', rank, 'Device:', device, 'Num GPUs on node:', ngpus_per_node, 'Num CPUs on node:', ncpus_per_node,
         'Num workers:', num_workers)
   torch.cuda.device(device)
+  else:
+    # Single-process fallback: no torch.distributed, no DDP
+    rank = 0
+    local_rank = 0
+    world_size = 1
+    device = torch.device('cuda:0' if torch.cuda.is_available() else 'cpu')
+    ncpus_per_node = args.cpu_cores
+    num_workers = max(1, int(ncpus_per_node / 2))
+    print('Single-process training on device:', device, 'Num CPUs on node:', ncpus_per_node, 'Num workers:', num_workers)
   # We want the highest performance
   torch.backends.cuda.matmul.allow_tf32 = True
   torch.backends.cudnn.benchmark = True
@@ -561,30 +603,41 @@ def main():
       model.depth_decoder.requires_grad_(False)
 
   # Synchronizing the Batch Norms increases the Batch size with which they are compute by *num_gpus
-  if bool(args.sync_batch_norm):
+  if use_distributed and bool(args.sync_batch_norm):
     model = torch.nn.SyncBatchNorm.convert_sync_batchnorm(model)
   find_unused_parameters = False
-  if config.use_plant:
+  if use_distributed and config.use_plant:
     find_unused_parameters = True
+  if use_distributed:
   model = torch.nn.parallel.DistributedDataParallel(model,
                                                     device_ids=None,
                                                     output_device=None,
                                                     broadcast_buffers=False,
                                                     find_unused_parameters=find_unused_parameters)
 
+  # Base model for optimizer groups (strip DDP wrapper when present)
+  base_model = model.module if hasattr(model, 'module') else model
+
   if config.use_optim_groups:
-    params = model.module.create_optimizer_groups(config.weight_decay)
+    params = base_model.create_optimizer_groups(config.weight_decay)
   else:
-    params = model.parameters()
+    params = base_model.parameters()
 
   if args.compile:
     model = torch.compile(model, mode=args.compile_mode)
     print('Compiled model')
 
-  if bool(args.zero_redundancy_optimizer):
+  # ZeroRedundancyOptimizer requires distributed training to be initialized
+  if bool(args.zero_redundancy_optimizer) and ZERO_REDUNDANCY_AVAILABLE and use_distributed:
     # Saves GPU memory during DDP training
+    print("Using ZeroRedundancyOptimizer")
     optimizer = ZeroRedundancyOptimizer(params, optimizer_class=optim.AdamW, lr=args.lr, amsgrad=True)
   else:
+    if bool(args.zero_redundancy_optimizer):
+      if not use_distributed:
+        print("Warning: ZeroRedundancyOptimizer requires distributed mode, falling back to AdamW")
+      elif not ZERO_REDUNDANCY_AVAILABLE:
+        print("Warning: ZeroRedundancyOptimizer not available, falling back to AdamW")
     optimizer = optim.AdamW(params, lr=args.lr, amsgrad=True)
 
   if not args.load_file is None and not config.freeze_backbone and args.continue_epoch:
@@ -598,11 +651,15 @@ def main():
   g_cuda = torch.Generator(device='cpu')
   g_cuda.manual_seed(torch.initial_seed())
 
+  if use_distributed:
   sampler_train = torch.utils.data.distributed.DistributedSampler(train_set,
                                                                   shuffle=True,
                                                                   num_replicas=world_size,
                                                                   rank=rank,
                                                                   drop_last=True)
+  else:
+    sampler_train = None
+
   dataloader_train = DataLoader(train_set,
                                 sampler=sampler_train,
                                 batch_size=args.batch_size,
@@ -613,11 +670,15 @@ def main():
                                 drop_last=True)
 
   if args.setting != 'all':
+    if use_distributed:
     sampler_val = torch.utils.data.distributed.DistributedSampler(val_set,
                                                                   shuffle=True,
                                                                   num_replicas=world_size,
                                                                   rank=rank,
                                                                   drop_last=True)
+    else:
+      sampler_val = None
+
     dataloader_val = DataLoader(val_set,
                                 sampler=sampler_val,
                                 batch_size=args.batch_size,
@@ -678,6 +739,7 @@ def main():
     print(f'Epoch {epoch}, learning rate: ', scheduler.get_last_lr())
     # Update the seed depending on the epoch so that the distributed
     # sampler will use different shuffles across different epochs
+    if sampler_train is not None:
     sampler_train.set_epoch(epoch)
 
     trainer.train()
@@ -690,7 +752,8 @@ def main():
     if not config.use_cosine_schedule:
       scheduler.step()
 
-    if bool(args.zero_redundancy_optimizer):
+    # Only consolidate optimizer state if actually using ZeroRedundancyOptimizer
+    if bool(args.zero_redundancy_optimizer) and ZERO_REDUNDANCY_AVAILABLE and use_distributed:
       # To save the whole optimizer we need to gather it on GPU 0.
       optimizer.consolidate_state_dict(0)
     if rank == 0:
@@ -857,8 +920,10 @@ class Engine(object):
     else:
       raise ValueError('The chosen vision backbone does not exist. The options are: transFuser, aim, bev_encoder')
 
-    compute_loss = self.model.module.compute_loss
-    visualize_model = self.model.module.visualize_model
+    # Handle both DDP (model.module) and non-DDP (model) cases
+    model_instance = self.model.module if hasattr(self.model, 'module') else self.model
+    compute_loss = model_instance.compute_loss
+    visualize_model = model_instance.visualize_model
 
     if self.config.use_plant:
       losses = compute_loss(pred_wp=pred_wp,
@@ -873,16 +938,16 @@ class Engine(object):
       losses = compute_loss(pred_wp=pred_wp,
                             pred_target_speed=pred_target_speed,
                             pred_checkpoint=pred_checkpoint,
-                            pred_semantic=pred_semantic,
+                            pred_semantic_tuple=pred_semantic,
                             pred_bev_semantic=pred_bev_semantic,
-                            pred_depth=pred_depth,
+                            pred_depth_tuple=pred_depth,
                             pred_bounding_box=pred_bounding_box,
                             waypoint_label=ego_waypoint,
                             target_speed_label=target_speed,
                             checkpoint_label=checkpoint,
-                            semantic_label=semantic_label,
+                            semantic_label_tuple=semantic_label,
                             bev_semantic_label=bev_semantic_label,
-                            depth_label=depth_label,
+                            depth_label_tuple=depth_label,
                             center_heatmap_label=bb_center_heatmap,
                             wh_label=bb_wh,
                             yaw_class_label=bb_yaw_class,
@@ -899,13 +964,19 @@ class Engine(object):
     metrics = {}
     if validation:
       if self.config.use_semantic and not self.config.use_plant:
-        ss_miou = torchmetrics.functional.jaccard_index(pred_semantic,
-                                                        semantic_label,
+        # Compute mIoU for each camera and average
+        miou_list = []
+        for pred_sem, label_sem in zip(pred_semantic, semantic_label):
+          miou = torchmetrics.functional.jaccard_index(pred_sem,
+                                                       label_sem,
                                                         task='multiclass',
                                                         num_classes=self.config.num_semantic_classes).item()
+          miou_list.append(miou)
+        ss_miou = sum(miou_list) / len(miou_list)
         metrics['semantic_miou'] = ss_miou
       if self.config.use_bev_semantic and not self.config.use_plant:
-        valid_bev_pixels = self.model.module.valid_bev_pixels
+        model_instance = self.model.module if hasattr(self.model, 'module') else self.model
+        valid_bev_pixels = model_instance.valid_bev_pixels
 
         visible_bev_semantic_label = valid_bev_pixels.squeeze(1).int() * bev_semantic_label
         # Set 0 class to ignore index -1
@@ -924,7 +995,8 @@ class Engine(object):
         (self.vis_save_path is not None) and not self.config.use_plant:
       with torch.no_grad():
         if self.config.detect_boxes:
-          pred_bounding_box = self.model.module.convert_features_to_bb_metric(pred_bounding_box)
+          model_instance = self.model.module if hasattr(self.model, 'module') else self.model
+          pred_bounding_box = model_instance.convert_features_to_bb_metric(pred_bounding_box)
         else:
           pred_bounding_box = None
 
@@ -1052,9 +1124,11 @@ class Engine(object):
     scaler_file = os.path.join(self.args.logdir, f'scaler_{self.cur_epoch:04d}.pth')
     scheduler_file = os.path.join(self.args.logdir, f'scheduler_{self.cur_epoch:04d}.pth')
 
-    # The parallel weights are named differently with the module.
-    # We remove that, so that we can load the model with the same code.
-    torch.save(self.model.module.state_dict(), model_file)
+    # The parallel weights are named differently with the module when using DDP.
+    # We remove that, so that we can load the model with the same code in both
+    # single-process and DDP setups.
+    model_to_save = self.model.module if hasattr(self.model, 'module') else self.model
+    torch.save(model_to_save.state_dict(), model_file)
 
     torch.save(self.optimizer.state_dict(), optimizer_file)
     torch.save(self.scaler.state_dict(), scaler_file)
@@ -1092,7 +1166,7 @@ class Engine(object):
 # dataloader return the same values across workers!
 def seed_worker(worker_id):  # pylint: disable=locally-disabled, unused-argument
   worker_seed = (torch.initial_seed()) % 2**32  # this is different across workers, but not gpus when setting args.seed
-  rank = int(os.environ['RANK'])
+  rank = int(os.environ.get('RANK', 0))  # Default to 0 for single-process mode
   # if args.seed is not None, torch.initial_seed is the same across different gpus, so we need to combine it with the
   # rank to get different rng seeds on different gpus. multiply with 1000 because the last digit is already
   # incremented across workers

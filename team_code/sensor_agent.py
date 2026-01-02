@@ -331,30 +331,44 @@ class SensorAgent(autonomous_agent.AutonomousAgent):
   @torch.inference_mode()  # Turns off gradient computation
   def tick(self, input_data):
     """Pre-processes sensor data and runs the Unscented Kalman Filter"""
-    rgb = []
-    for camera_pos in ['front']:
+    # Process 4 camera views separately
+    rgb_dict = {}
+    for camera_pos in ['front', 'left', 'right', 'rear']:
       rgb_cam = 'rgb_' + camera_pos
-      camera = input_data[rgb_cam][1][:, :, :3]
+      # Check if this camera exists in input_data
+      if rgb_cam in input_data:
+        camera = input_data[rgb_cam][1][:, :, :3]
 
-      # Also add jpg artifacts at test time, because the training data was saved as jpg.
-      _, compressed_image_i = cv2.imencode('.jpg', camera)
-      camera = cv2.imdecode(compressed_image_i, cv2.IMREAD_UNCHANGED)
+        # Also add jpg artifacts at test time, because the training data was saved as jpg.
+        _, compressed_image_i = cv2.imencode('.jpg', camera)
+        camera = cv2.imdecode(compressed_image_i, cv2.IMREAD_UNCHANGED)
 
-      rgb_pos = cv2.cvtColor(camera, cv2.COLOR_BGR2RGB)
-      rgb_pos = t_u.crop_array(self.config, rgb_pos)
+        rgb_pos = cv2.cvtColor(camera, cv2.COLOR_BGR2RGB)
+        rgb_pos = t_u.crop_array(self.config, rgb_pos)
 
-      # Switch to pytorch channel first order
-      rgb_pos = np.transpose(rgb_pos, (2, 0, 1))
-      rgb.append(rgb_pos)
-    rgb = np.concatenate(rgb, axis=1)
-    rgb = torch.from_numpy(rgb).to(self.device, dtype=torch.float32).unsqueeze(0)
+        # Switch to pytorch channel first order
+        rgb_pos = np.transpose(rgb_pos, (2, 0, 1))
+        rgb_dict[camera_pos] = torch.from_numpy(rgb_pos).to(self.device, dtype=torch.float32).unsqueeze(0)
+      else:
+        # If camera doesn't exist, use front camera as fallback
+        if 'rgb_front' in input_data:
+          camera = input_data['rgb_front'][1][:, :, :3]
+          _, compressed_image_i = cv2.imencode('.jpg', camera)
+          camera = cv2.imdecode(compressed_image_i, cv2.IMREAD_UNCHANGED)
+          rgb_pos = cv2.cvtColor(camera, cv2.COLOR_BGR2RGB)
+          rgb_pos = t_u.crop_array(self.config, rgb_pos)
+          rgb_pos = np.transpose(rgb_pos, (2, 0, 1))
+          rgb_dict[camera_pos] = torch.from_numpy(rgb_pos).to(self.device, dtype=torch.float32).unsqueeze(0)
 
     gps_pos = self._route_planner.convert_gps_to_carla(input_data['gps'][1])
     speed = input_data['speed'][1]['speed']
     compass = t_u.preprocess_compass(input_data['imu'][1][-1])
 
     result = {
-        'rgb': rgb,
+        'rgb_front': rgb_dict.get('front'),
+        'rgb_left': rgb_dict.get('left'),
+        'rgb_right': rgb_dict.get('right'),
+        'rgb_back': rgb_dict.get('rear'),
         'compass': compass,
     }
 
@@ -528,7 +542,10 @@ class SensorAgent(autonomous_agent.AutonomousAgent):
         attention_weights,\
         pred_wp_1,\
         selected_path = self.nets[i].forward(
-          rgb=tick_data['rgb'],
+          rgb_front=tick_data['rgb_front'],
+          rgb_left=tick_data['rgb_left'],
+          rgb_right=tick_data['rgb_right'],
+          rgb_back=tick_data['rgb_back'],
           lidar_bev=lidar_bev,
           target_point=tick_data['target_point'],
           target_point_next=tick_data['target_point_next'] if self.config.two_tp_input else None,
@@ -603,14 +620,17 @@ class SensorAgent(autonomous_agent.AutonomousAgent):
       self.nets[0].visualize_model(
           self.save_path,
           self.step,
-          tick_data['rgb'],
+          tick_data['rgb_front'],
+          tick_data['rgb_left'],
+          tick_data['rgb_right'],
+          tick_data['rgb_back'],
           lidar_bev,
           tick_data['target_point'],
           pred_wp,
           target_point_next=tick_data['target_point_next'] if self.config.two_tp_input else None,
-          pred_semantic=pred_semantic,
+          pred_semantic_tuple=pred_semantic,
           pred_bev_semantic=pred_bev_semantic,
-          pred_depth=pred_depth,
+          pred_depth_tuple=pred_depth,
           pred_checkpoint=pred_checkpoint,
           pred_speed=prob_target_speed,
           pred_target_speed_scalar=pred_target_speed_scalar,

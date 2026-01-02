@@ -9,6 +9,9 @@
 /videos/
 /dataset/
 /carla/
+/dataset_cache_256/
+/training_runs/
+/results_Town13/
 /scripts/validation_1/
 /scripts/validation_3/
 /scripts/database/

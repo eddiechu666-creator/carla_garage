@@ -7,9 +7,35 @@ from copy import deepcopy
 from collections import deque
 import xml.etree.ElementTree as ET
 import numpy as np
-import carla
 
-from agents.navigation.global_route_planner import GlobalRoutePlanner
+# Try to import carla and agents modules for online inference
+# For offline training, these are not needed
+try:
+    import carla
+except ImportError:
+    print("Warning: carla module not found. Defining dummy carla classes for offline training.")
+    class carla:
+        class Color:
+            def __init__(self, r=0, g=0, b=0):
+                self.r, self.g, self.b = r, g, b
+        class Vector3D:
+            def __init__(self, x=0, y=0, z=0):
+                self.x, self.y, self.z = x, y, z
+        class Transform:
+            def __init__(self):
+                self.location = carla.Vector3D()
+        class Location:
+            def __init__(self, x=0, y=0, z=0):
+                self.x, self.y, self.z = x, y, z
+        class Rotation:
+            def __init__(self, pitch=0, yaw=0, roll=0):
+                self.pitch, self.yaw, self.roll = pitch, yaw, roll
+
+try:
+    from agents.navigation.global_route_planner import GlobalRoutePlanner
+except ImportError:
+    print("Warning: agents.navigation module not found. GlobalRoutePlanner will not be available.")
+    GlobalRoutePlanner = None
 
 
 class PIDController(object):
@@ -259,6 +285,9 @@ def interpolate_trajectory(world_map, waypoints_trajectory, hop_resolution=1.0, 
     trajectory going to be made
     """
 
+  if GlobalRoutePlanner is None:
+    raise RuntimeError("GlobalRoutePlanner not available. CARLA agents module is required for this function.")
+  
   grp = GlobalRoutePlanner(world_map, hop_resolution)
   # Obtain route plan
   lat_ref, lon_ref = _get_latlon_ref(world_map)
